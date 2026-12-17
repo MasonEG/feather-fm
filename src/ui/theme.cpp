@@ -185,10 +185,14 @@ static std::string find_face(const std::vector<std::string>& want, const std::st
   static const int count = Fl::set_fonts(nullptr);
   for (const auto& w : want) {
     if (w.empty()) continue;
-    for (int i = FL_FREE_FONT; i < count; i++) {
-      int attr = 0;
-      const char* n = Fl::get_font_name(static_cast<Fl_Font>(i), &attr);
-      if (n && !attr && !strcasecmp(n, w.c_str())) return Fl::get_font(static_cast<Fl_Font>(i));
+    // Some families name their normal weight: FLTK lists "DejaVu Serif" only as "DejaVu Serif Book".
+    for (const char* weight : {"", " Book", " Roman", " Regular", " Medium", " Light"}) {
+      const std::string full = w + weight;
+      for (int i = FL_FREE_FONT; i < count; i++) {
+        int attr = 0;
+        const char* n = Fl::get_font_name(static_cast<Fl_Font>(i), &attr);
+        if (n && !attr && !strcasecmp(n, full.c_str())) return Fl::get_font(static_cast<Fl_Font>(i));
+      }
     }
   }
   return fallback;
