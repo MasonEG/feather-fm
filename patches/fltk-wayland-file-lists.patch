@@ -1,0 +1,226 @@
+diff --git a/FL/wayland.H b/FL/wayland.H
+index 71981d9..3b0fcb7 100644
+--- a/FL/wayland.H
++++ b/FL/wayland.H
+@@ -45,6 +45,12 @@ extern FL_EXPORT cairo_t *fl_wl_gc();
+ extern FL_EXPORT struct wl_compositor *fl_wl_compositor();
+ /** Returns the current buffer scaling factor for \p window. */
+ extern FL_EXPORT int fl_wl_buffer_scale(Fl_Window *window);
++/** Set to 1 around Fl::copy() when the copied file:// list was cut, so other file managers move instead of copy. */
++extern FL_EXPORT int fl_wl_copy_is_cut;
++/** Set to 1 to receive text/uri-list data unmodified instead of as decoded paths. */
++extern FL_EXPORT int fl_wl_raw_uri_list;
++/** Set to 1 around Fl::paste() to prefer x-special/gnome-copied-files ("copy" or "cut", then URIs) when offered. */
++extern FL_EXPORT int fl_wl_paste_copied_files;
+ typedef void *EGLContext;
+ /** Returns the EGLContext corresponding to the given GLContext */
+ extern FL_EXPORT EGLContext fl_wl_glcontext(GLContext rc);
+diff --git a/src/drivers/Wayland/fl_wayland_clipboard_dnd.cxx b/src/drivers/Wayland/fl_wayland_clipboard_dnd.cxx
+index edf700c..0d306ca 100644
+--- a/src/drivers/Wayland/fl_wayland_clipboard_dnd.cxx
++++ b/src/drivers/Wayland/fl_wayland_clipboard_dnd.cxx
+@@ -46,6 +46,56 @@ static const char *fl_selection_offer_type = NULL;
+ static const char wld_plain_text_clipboard[] = "text/plain;charset=utf-8";
+ 
+ 
++// File lists: text in which every line is a file:// URI is also offered as text/uri-list and in the format
++// file managers use to tell copy from cut. See FL/wayland.H for the three public variables.
++static const char wld_uri_list[] = "text/uri-list";
++static const char wld_copied_files[] = "x-special/gnome-copied-files";
++int fl_wl_copy_is_cut = 0;
++int fl_wl_raw_uri_list = 0;
++int fl_wl_paste_copied_files = 0;
++static int fl_selection_is_cut = 0;                            // fl_wl_copy_is_cut when the clipboard was set
++static struct wl_data_offer *fl_copied_files_offer = NULL;     // latest offer that has wld_copied_files
++
++static bool is_file_list(const char *s) {
++  if (!s || !*s) return false;
++  while (*s) {
++    if (strncmp(s, "file://", 7)) return false;
++    s = strchr(s, '\n');
++    if (!s) break;
++    s++;
++  }
++  return true;
++}
++
++// Returns a new[] buffer holding the file list in the requested format.
++static char *file_list_as(const char *mime_type, const char *s, int cut, size_t &len) {
++  bool crlf = !strcmp(mime_type, wld_uri_list);
++  size_t lines = 1;
++  for (const char *c = s; *c; c++) if (*c == '\n') lines++;
++  char *out = new char[strlen(s) + 2 * lines + 8], *to = out;
++  if (!crlf) { strcpy(to, cut ? "cut" : "copy"); to += strlen(to); }
++  while (*s) {
++    const char *e = strchr(s, '\n');
++    size_t n = e ? (size_t)(e - s) : strlen(s);
++    if (!crlf) *to++ = '\n';
++    memcpy(to, s, n); to += n;
++    if (crlf) { *to++ = '\r'; *to++ = '\n'; }
++    s += n;
++    if (*s) s++;
++  }
++  len = to - out;
++  return out;
++}
++
++static void offer_text(struct wl_data_source *source, const char *text) {
++  wl_data_source_offer(source, wld_plain_text_clipboard);
++  if (is_file_list(text)) {
++    wl_data_source_offer(source, wld_uri_list);
++    wl_data_source_offer(source, wld_copied_files);
++  }
++}
++
++
+ int Fl_Wayland_Screen_Driver::clipboard_contains(const char *type)
+ {
+   return fl_selection_type[1] == type;
+@@ -55,6 +105,7 @@ int Fl_Wayland_Screen_Driver::clipboard_contains(const char *type)
+ struct data_source_write_struct {
+   size_t rest;
+   char *from;
++  char *owned; // delete[]d when done, may be NULL
+ };
+ 
+ void write_data_source_cb(FL_SOCKET fd, data_source_write_struct *data) {
+@@ -69,6 +120,7 @@ void write_data_source_cb(FL_SOCKET fd, data_source_write_struct *data) {
+     data->rest -= n;
+   }
+   Fl::remove_fd(fd, FL_WRITE);
++  delete[] data->owned;
+   delete data;
+   close(fd);
+ }
+@@ -85,6 +137,13 @@ static void data_source_handle_send(void *data, struct wl_data_source *source,
+     data_source_write_struct *write_data = new data_source_write_struct;
+     write_data->rest = fl_selection_length[rank];
+     write_data->from = fl_selection_buffer[rank];
++    write_data->owned = NULL;
++    Fl::add_fd(fd, FL_WRITE, (Fl_FD_Handler)write_data_source_cb, write_data);
++  } else if ((!strcmp(mime_type, wld_uri_list) || !strcmp(mime_type, wld_copied_files)) &&
++             fl_selection_type[rank] == Fl::clipboard_plain_text && is_file_list(fl_selection_buffer[rank])) {
++    data_source_write_struct *write_data = new data_source_write_struct;
++    write_data->owned = write_data->from =
++      file_list_as(mime_type, fl_selection_buffer[rank], rank == 1 && fl_selection_is_cut, write_data->rest);
+     Fl::add_fd(fd, FL_WRITE, (Fl_FD_Handler)write_data_source_cb, write_data);
+   } else {
+     //Fl::error("Destination client requested unsupported MIME type: %s\n", mime_type);
+@@ -117,7 +176,7 @@ static void data_source_handle_cancelled(void *data, struct wl_data_source *sour
+     wl_surface_destroy(dnd_icon);
+     dnd_icon = NULL;
+   }
+-  fl_i_own_selection[1] = 0;
++  if (data != 0) fl_i_own_selection[1] = 0; // the end of a drag does not change who owns the clipboard
+   if (data == 0) { // at end of DnD
+     if (save_cursor) {
+       scr_driver->default_cursor(save_cursor);
+@@ -177,6 +236,9 @@ static void data_source_handle_dnd_finished(void *data, struct wl_data_source *s
+     //printf("Destination has accepted the drop with a copy action\n");
+     break;
+   }
++  // No cancelled event follows a completed drop. Without this, doing_dnd stays true and the next
++  // drop from another application would deliver the text of this drag.
++  data_source_handle_cancelled(data, source);
+ }
+ 
+ 
+@@ -247,7 +309,7 @@ int Fl_Wayland_Screen_Driver::dnd(int use_selection) {
+     wl_data_device_manager_create_data_source(scr_driver->seat->data_device_manager);
+   // we transmit the adequate value of index in fl_selection_buffer[index]
+   wl_data_source_add_listener(source, &data_source_listener, (void*)0);
+-  wl_data_source_offer(source, wld_plain_text_clipboard);
++  offer_text(source, fl_selection_buffer[0]);
+   wl_data_source_set_actions(source, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+   struct Fl_Wayland_Graphics_Driver::wld_buffer *off = NULL;
+   int s = 1;
+@@ -284,6 +346,7 @@ static void data_offer_handle_offer(void *data, struct wl_data_offer *offer,
+                                     const char *mime_type) {
+   // runs when app becomes active and lists possible clipboard types
+ //fprintf(stderr, "Clipboard offer=%p supports MIME type: %s\n", offer, mime_type);
++  if (strcmp(mime_type, wld_copied_files) == 0) fl_copied_files_offer = offer;
+   if (strcmp(mime_type, "image/png") == 0) {
+     fl_selection_type[1] = Fl::clipboard_image;
+     fl_selection_offer_type = "image/png";
+@@ -345,6 +408,7 @@ static void data_device_handle_data_offer(void *data, struct wl_data_device *dat
+ //fprintf(stderr, "data_device_handle_data_offer offer=%p\n", offer);
+   fl_selection_type[1] = NULL;
+   fl_selection_offer_type = NULL;
++  if (offer == fl_copied_files_offer) fl_copied_files_offer = NULL; // a freed offer's address can be reused
+   wl_data_offer_add_listener(offer, &data_offer_listener, NULL);
+ }
+ 
+@@ -362,10 +426,11 @@ static void data_device_handle_selection(void *data, struct wl_data_device *data
+ // Gets from the system the clipboard or dnd text and puts it in fl_selection_buffer[1]
+ // which is enlarged if necessary.
+ static void get_clipboard_or_dragged_text(struct wl_data_offer *offer) {
++  const char *mime = fl_wl_paste_copied_files && offer == fl_copied_files_offer ? wld_copied_files : fl_selection_offer_type;
+   int fds[2];
+   char *from;
+   if (pipe(fds)) return;
+-  wl_data_offer_receive(offer, fl_selection_offer_type, fds[1]);
++  wl_data_offer_receive(offer, mime, fds[1]);
+   close(fds[1]);
+   wl_display_flush(Fl_Wayland_Screen_Driver::wl_display);
+   // read in fl_selection_buffer
+@@ -397,7 +462,7 @@ static void get_clipboard_or_dragged_text(struct wl_data_offer *offer) {
+ //fprintf(stderr, "get_clipboard_or_dragged_text: size=%ld\n", rest);
+   // read full clipboard data
+   if (pipe(fds)) goto way_out;
+-  wl_data_offer_receive(offer, fl_selection_offer_type, fds[1]);
++  wl_data_offer_receive(offer, mime, fds[1]);
+   close(fds[1]);
+   wl_display_flush(Fl_Wayland_Screen_Driver::wl_display);
+   if (rest+1 > fl_selection_buffer_length[1]) {
+@@ -417,7 +482,7 @@ static void get_clipboard_or_dragged_text(struct wl_data_offer *offer) {
+   fl_selection_length[1] = from - fl_selection_buffer[1];
+   fl_selection_buffer[1][fl_selection_length[1]] = 0;
+ way_out:
+-  if (strcmp(fl_selection_offer_type, "text/uri-list") == 0) {
++  if (strcmp(mime, "text/uri-list") == 0 && !fl_wl_raw_uri_list) {
+     fl_decode_uri(fl_selection_buffer[1]); // decode encoded bytes
+     char *p = fl_selection_buffer[1];
+     while (*p) { // remove prefixes
+@@ -492,7 +557,8 @@ static void data_device_handle_motion(void *data, struct wl_data_device *data_de
+   uint32_t preferred_action = supported_actions;
+   wl_data_offer_set_actions(current_drag_offer, supported_actions, preferred_action);
+   wl_display_roundtrip(Fl_Wayland_Screen_Driver::wl_display);
+-  if (ret && current_drag_offer) wl_data_offer_accept(current_drag_offer, fl_dnd_serial, "text/plain");
++  if (ret && current_drag_offer) wl_data_offer_accept(current_drag_offer, fl_dnd_serial,
++                                                       fl_selection_offer_type ? fl_selection_offer_type : "text/plain");
+ }
+ 
+ 
+@@ -631,7 +697,8 @@ void Fl_Wayland_Screen_Driver::paste(Fl_Widget &receiver, int clipboard, const c
+   }
+   // otherwise get the compositor to return it:
+   if (!fl_selection_offer) return;
+-  if (type == Fl::clipboard_plain_text && clipboard_contains(Fl::clipboard_plain_text)) {
++  if (type == Fl::clipboard_plain_text && (clipboard_contains(Fl::clipboard_plain_text) ||
++      (fl_wl_paste_copied_files && fl_selection_offer == fl_copied_files_offer))) {
+     get_clipboard_or_dragged_text(fl_selection_offer);
+     Fl::e_text = fl_selection_buffer[1];
+     Fl::e_length = fl_selection_length[1];
+@@ -678,10 +745,11 @@ void Fl_Wayland_Screen_Driver::copy(const char *stuff, int len, int clipboard,
+     seat->data_source = wl_data_device_manager_create_data_source(seat->data_device_manager);
+     // we transmit the adequate value of index in fl_selection_buffer[index]
+     wl_data_source_add_listener(seat->data_source, &data_source_listener, (void*)1);
+-    wl_data_source_offer(seat->data_source, wld_plain_text_clipboard);
++    fl_selection_is_cut = fl_wl_copy_is_cut;
++    offer_text(seat->data_source, fl_selection_buffer[1]);
+     wl_data_device_set_selection(seat->data_device,
+                                  seat->data_source,
+-                                 seat->keyboard_enter_serial);
++                                 seat->serial); // the latest input event: compositors ignore a serial older than the current clipboard
+ //fprintf(stderr, "wl_data_device_set_selection len=%d to %d\n", len, clipboard);
+   }
+ }
+@@ -702,7 +770,7 @@ void Fl_Wayland_Screen_Driver::copy_image(const unsigned char *data, int W, int
+   wl_data_source_add_listener(seat->data_source, &data_source_listener, (void*)1);
+   wl_data_source_offer(seat->data_source, "image/bmp");
+   wl_data_device_set_selection(seat->data_device, seat->data_source,
+-                               seat->keyboard_enter_serial);
++                               seat->serial); // the latest input event: compositors ignore a serial older than the current clipboard
+ //fprintf(stderr, "copy_image: len=%d\n", fl_selection_length[1]);
+ }
+ 
