@@ -22,13 +22,14 @@
 using namespace tk; using namespace tk::ui;
 
 static std::vector<Fl_Double_Window*> shown_list;
+static std::vector<std::string> shown_names;
 static std::function<void(Fl_Double_Window*)> on_modal;
 static std::string root, demo, outdir, only;
 static bool live = false;
 extern "C" void __real__ZN16Fl_Double_Window4showEv(Fl_Double_Window* w);
 extern "C" void __wrap__ZN16Fl_Double_Window4showEv(Fl_Double_Window* w) {
   if (live) __real__ZN16Fl_Double_Window4showEv(w);
-  shown_list.push_back(w); w->set_visible();
+  shown_list.push_back(w); shown_names.push_back(w->label() ? w->label() : "(no title)"); w->set_visible();
   if (w->modal() && on_modal) on_modal(w);
 }
 // Invented places: the real ones would show the user's disks and bookmarks.
@@ -91,6 +92,10 @@ static void shot(const std::string& name, Fl_Widget* w) {
   w->clear_damage(FL_DAMAGE_ALL); s.draw(w); Fl_RGB_Image* im = s.image(); Fl_Surface_Device::pop_current();
   std::string p = outdir + "/" + name + ".png"; int r = fl_write_png(p.c_str(), im); delete im;
   printf("%s %s\n", r ? "FAILED" : "wrote", p.c_str());
+}
+static void check_shown(size_t before, size_t more) {
+  CHECK(shown_list.size() == before + more);
+  if (shown_list.size() != before + more) for (size_t i = before; i < shown_names.size(); ++i) printf("      shown: %s\n", shown_names[i].c_str());
 }
 static Fl_Double_Window* last_dialog() { return shown_list.empty() ? nullptr : shown_list.back(); }
 static void done(Fl_Double_Window* w) { w->do_callback(); pump(20); }
@@ -195,14 +200,14 @@ static void tests() {
   // conflicts queue, and closing a dialog answers CancelAll
   size_t before = shown_list.size();
   OpStatus last1, last2; op_copy({D("Documents/summary.ods")}, D("ledger"), [&](const OpStatus& s) { last1 = s; }); op_copy({D("Documents/summary.ods")}, D("ledger"), [&](const OpStatus& s) { last2 = s; });
-  pump(500); CHECK(shown_list.size() == before + 1); CHECK(ops_running() == 2);
-  done(shown_list.back()); pump(500); CHECK(shown_list.size() == before + 2); CHECK(last1.state == OpState::Cancelled);
+  pump(500); check_shown(before, 1); CHECK(ops_running() == 2);
+  done(shown_list.back()); pump(500); check_shown(before, 2); CHECK(last1.state == OpState::Cancelled);
   conflicts_cancel_all(); pump(500); CHECK(last2.state == OpState::Cancelled); CHECK(ops_running() == 0);
   struct stat st; stat(D("ledger/summary.ods").c_str(), &st); CHECK(st.st_size == 48210);
   // cancelling a waiting operation closes its prompt; another operation's prompt then appears
   before = shown_list.size(); uint64_t id = op_copy({D("Documents/summary.ods")}, D("ledger")); pump(300); op_copy({D("Documents/plan.odt")}, D("Documents/../ledger")); pump(300);
-  CHECK(shown_list.size() == before + 1); op_cancel(id); pump(400); CHECK(ops_running() == 0); op_copy({D("Documents/summary.ods")}, D("ledger")); pump(400); CHECK(shown_list.size() == before + 2); conflicts_cancel_all(); pump(300);
-  op_compress({D("Documents/plan.odt")}, D("ledger/receipts.zip")); pump(500); CHECK(shown_list.size() == before + 3); conflicts_cancel_all(); pump(300); stat(D("ledger/receipts.zip").c_str(), &st); CHECK(st.st_size == 9120044);
+  check_shown(before, 1); op_cancel(id); pump(400); CHECK(ops_running() == 0); op_copy({D("Documents/summary.ods")}, D("ledger")); pump(400); check_shown(before, 2); conflicts_cancel_all(); pump(300);
+  op_compress({D("Documents/plan.odt")}, D("ledger/receipts.zip")); pump(500); check_shown(before, 3); conflicts_cancel_all(); pump(300); stat(D("ledger/receipts.zip").c_str(), &st); CHECK(st.st_size == 9120044);
   // credentials: closing replies ok=false exactly once; Enter on a question is Cancel
   int replies = 0; bool ok = true; auto cb = [&](Credentials c) { ++replies; ok = c.ok; };
   ask_credentials("The identity of the server is unknown.\nOK means: Log In Anyway", "", cb); auto* d = static_cast<Dialog*>(last_dialog()); CHECK(std::string(d->def->label()) == "Cancel");
