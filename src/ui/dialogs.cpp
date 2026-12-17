@@ -304,6 +304,7 @@ public:
   Pick(int x, int y, int w, int h, std::vector<std::string> o, int cur, std::function<void(int)> f)
       : Fl_Widget(x, y, w, h), opts_(std::move(o)), cur_(cur), fn_(std::move(f)) { set_visible_focus(); }
   bool caps_ = false;                     // option names follow the theme's capitals
+  void on_change(std::function<void(int)> f) { fn_ = std::move(f); }
   int value() const { return cur_; }
   void value(int i) { if (i != cur_ && i >= 0 && i < (int)opts_.size()) { cur_ = i; redraw(); if (fn_) fn_(i); } }
 private:
@@ -1211,6 +1212,107 @@ void dlg_themes() {
   d->def = b.add("Use theme", use);
   b.add("Cancel", [d] { d->dismiss(); });
   list->take_focus();
+  d->present();
+}
+
+namespace {
+class FontSample : public Fl_Widget {
+public:
+  FontSample(int x, int y, int w, int h) : Fl_Widget(x, y, w, h) {}
+  bool mono = false;
+private:
+  void draw() override {
+    fill_box(x(), y(), w(), h(), theme.bg); line_box(x(), y(), w(), h(), theme.outline);
+    fl_push_clip(x() + 4, y() + 1, w() - 8, h() - 2);
+    fl_font(mono ? theme.mono_font : theme.font, theme.size); fl_color(theme.text);
+    const char* lines[] = {"The quick brown fox jumps over the lazy dog", "0123456789  Il1 O0  {}[]()  2026-12-17 14:05"};
+    const int lh = h() / 2;
+    for (int i = 0; i < 2; ++i) fl_draw(lines[i], x() + 6, y() + i * lh + (lh + fl_height()) / 2 - fl_descent());
+    fl_pop_clip();
+  }
+};
+class FilterIn : public TextIn {           // arrows move through the list while typing
+public:
+  FilterIn(ListBox* l, std::function<void()> f) : TextIn(0, 0, 10, 10, std::move(f)), list_(l) {}
+private:
+  int handle(int e) override {
+    if (e == FL_KEYBOARD) for (int k : {FL_Up, FL_Down, FL_Page_Up, FL_Page_Down}) if (Fl::event_key() == k) return list_->key(k), 1;
+    return TextIn::handle(e);
+  }
+  ListBox* list_;
+};
+}
+// Like the theme picker: every choice shows in all windows at once, and anything but "Use font" puts the old one back.
+void dlg_fonts() {
+  static Dialog* open = nullptr;
+  if (open) { open->show(); return; }
+  struct State { Fonts now = fonts_current(); std::vector<std::string> all[2], shown; bool mono = theme.mono, kept = false, filling = false; };
+  auto st = std::make_shared<State>();
+  st->all[0] = font_families(false); st->all[1] = font_families(true);
+  auto* d = new Dialog(400, 400, "Font");
+  open = d;
+  auto* kind = new Pick(0, 0, 10, 10, {"Interface", "Monospace"}, st->mono, {});
+  auto* list = new ListBox(0, 0, 10, 10);
+  auto* filter = new FilterIn(list, {});
+  auto* find = new Label(0, 0, 10, 10, "Find", theme.dim);
+  auto* sample = new FontSample(0, 0, 10, 10);
+  auto* note = new Label(0, 0, 10, 10, "", theme.dim);
+  auto* size_l = new Label(0, 0, 10, 10, "Size", theme.dim);
+  auto* size_n = new Label(0, 0, 10, 10, "", theme.text, Al::Center);
+  auto* less = new Btn(0, 0, 10, 10, "-", {});
+  auto* more = new Btn(0, 0, 10, 10, "+", {});
+  auto* cancel = new Btn(0, 0, 10, 10, "Cancel", [d] { d->dismiss(); });
+  auto* use = new Btn(0, 0, 10, 10, "Use font", {});
+  d->def = use; d->resizable(list);
+
+  auto arrange = [=] {                     // the dialog itself changes font, so everything is placed again
+    const Metrics m = metrics();
+    const int w = 34 * theme.size, lh = 12 * theme.row_h + 2, x = m.pad, in = w - 2 * m.pad, bh = m.row + 2;
+    d->size(w, 12 + m.pad + m.row * 4 + theme.row_h * 2 + 8 + lh + bh + m.gap * 6);
+    // Fixed places, so the buttons stay under the pointer while the text grows.
+    size_l->resize(12, 12, 60, m.row); less->resize(76, 12, 32, m.row); size_n->resize(112, 12, 40, m.row); more->resize(156, 12, 32, m.row);
+    int y = 12 + m.row + m.gap;
+    kind->resize(x, y, in, m.row); y += m.row + m.gap;
+    const int fl = str_w("Find") + m.gap * 2;
+    find->resize(x, y, fl, m.row); filter->resize(x + fl, y, in - fl, m.row); style_input(*filter); y += m.row + m.gap;
+    list->resize(x, y, in, lh); y += lh + m.gap;
+    sample->resize(x, y, in, theme.row_h * 2 + 8); y += theme.row_h * 2 + 8 + m.gap;
+    note->resize(x, y, in, m.row); y += m.row + m.gap;
+    int r = w - m.pad;
+    for (Btn* b : {use, cancel}) { const int bw = std::max(9 * m.ch, str_w(b->label()) + 3 * m.ch); r -= bw; b->resize(r, y, bw, bh); r -= m.gap; }
+    d->init_sizes(); d->redraw();
+  };
+  auto show_now = [=] {
+    fonts_preview(st->now);
+    size_n->set(std::to_string(theme.size));
+    sample->mono = st->mono;
+    note->set(!st->mono && theme.mono ? "This theme uses the monospace font everywhere." : st->mono && !theme.mono ? "Used for file previews and monospace themes." : "");
+    arrange();
+  };
+  auto fill = [=] {                        // row 0 is always "Automatic"
+    const std::string& cur = st->mono ? st->now.mono : st->now.ui;
+    const std::string want = upper(filter->value());
+    st->shown.assign(1, "");
+    int at = cur.empty() ? 0 : -1;
+    for (auto& f : st->all[st->mono]) if (want.empty() || upper(f).find(want) != std::string::npos) { if (!strcasecmp(f.c_str(), cur.c_str())) at = (int)st->shown.size(); st->shown.push_back(f); }
+    st->filling = true;                    // narrowing the list must not change the font
+    list->select(-1, false); list->set_count((int)st->shown.size()); if (at >= 0) list->select(at, false);
+    st->filling = false; list->redraw();
+  };
+  list->draw_row = [st](int r, int x, int y, int w, int h, bool s) {
+    const std::string& f = st->shown[(size_t)r];
+    draw_str(f.empty() ? "Automatic (" + fonts_automatic(st->mono) + ")" : f, x + 2, y, w - 4, h, s ? theme.sel_fg : f.empty() ? theme.dim : theme.text);
+  };
+  list->on_select = [=](int i) { if (i < 0 || st->filling) return; (st->mono ? st->now.mono : st->now.ui) = st->shown[(size_t)i]; show_now(); };
+  filter->changed = fill;
+  auto resize = [=](int by) { st->now.size = std::clamp(theme.size + by, 9, 24); show_now(); };
+  less->fn = [=] { resize(-1); }; more->fn = [=] { resize(1); };
+  use->fn = [=] { st->kept = true; open = nullptr; st->now.size = theme.size; fonts_set(st->now); d->dismiss(); };
+  list->on_activate = [use](int) { use->fn(); };
+  d->on_dismiss = [=] { if (!st->kept) { open = nullptr; fonts_restore(); } };
+  kind->on_change([=](int i) { st->mono = i == 1; filter->value(""); fill(); show_now(); });
+  show_now(); fill();
+  filter->take_focus();
   d->present();
 }
 

@@ -8,7 +8,10 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <fontconfig/fontconfig.h>
+#include <map>
 #include <set>
+#include <unordered_set>
 #include <unistd.h>
 
 namespace tk::ui {
@@ -181,12 +184,15 @@ static void apply_size() {
   Fl_Tooltip::font(theme.font);
   Fl_Tooltip::size(theme.size);
 }
+// Some families name their normal weight: FLTK lists "DejaVu Serif" only as "DejaVu Serif Book".
+static const char* const kNormal[] = {"", " Book", " Roman", " Regular", " Medium", " Light"};
+static Fonts g_fonts;
+static std::string g_auto_ui, g_auto_mono;
 static std::string find_face(const std::vector<std::string>& want, const std::string& fallback) {
   static const int count = Fl::set_fonts(nullptr);
   for (const auto& w : want) {
     if (w.empty()) continue;
-    // Some families name their normal weight: FLTK lists "DejaVu Serif" only as "DejaVu Serif Book".
-    for (const char* weight : {"", " Book", " Roman", " Regular", " Medium", " Light"}) {
+    for (const char* weight : kNormal) {
       const std::string full = w + weight;
       for (int i = FL_FREE_FONT; i < count; i++) {
         int attr = 0;
@@ -204,7 +210,8 @@ static void apply_fonts(const ThemeDef& d) {
   static const std::string mono = find_face({"JetBrains Mono", "IBM Plex Mono", "Iosevka", "Cascadia Mono", "Fira Mono", "DejaVu Sans Mono",
                                              "Noto Sans Mono", "Liberation Mono", "Ubuntu Mono", "Hack", "Source Code Pro", "Monospace"}, mono0);
   // The user's own choice wins over the theme's, which wins over the first installed one.
-  const std::string m = find_face({cfg("font", ""), d.mono_font}, mono), u = d.mono ? m : find_face({cfg("ui_font", ""), d.font}, sans);
+  g_auto_mono = find_face({d.mono_font}, mono); g_auto_ui = find_face({d.font}, sans);
+  const std::string m = find_face({g_fonts.mono}, g_auto_mono), u = d.mono ? m : find_face({g_fonts.ui}, g_auto_ui);
   // Every stock label/menu/dialog font becomes the chosen one, so widgets need no per-widget setup.
   for (int f = 0; f < 12; f++) Fl::set_font(static_cast<Fl_Font>(f), kept.insert(f >= FL_COURIER && f < FL_TIMES ? m : u).first->c_str());
   theme.font = FL_HELVETICA; theme.mono_font = FL_COURIER;
@@ -278,6 +285,55 @@ bool theme_set(const std::string& id, std::string* err) {
 void theme_mode_set(const std::string& m) { cfg_set("theme_mode", m); theme_restore(); }
 void theme_toggle_light() { theme_mode_set(theme.light ? "dark" : "light"); }
 
+// ---------- choosing fonts ----------
+static Fonts fonts_saved() { return {cfg("ui_font", ""), cfg("font", ""), std::clamp(atoi(cfg("font_size", "12").c_str()), 9, 24)}; }
+Fonts fonts_current() { Fonts f = g_fonts; f.size = theme.size; return f; }
+void fonts_preview(const Fonts& f) {
+  g_fonts = f;
+  theme.size = std::clamp(f.size, 9, 24);
+  apply_fonts(g_now); forget_metrics();
+  apply_size();
+  relayout();
+}
+void fonts_set(const Fonts& f) {
+  cfg_set("ui_font", f.ui); cfg_set("font", f.mono); cfg_set("font_size", std::to_string(std::clamp(f.size, 9, 24)));
+  fonts_preview(f);
+}
+void fonts_restore() { fonts_preview(fonts_saved()); }
+std::string fonts_automatic(bool mono) { return mono ? g_auto_mono : g_auto_ui; }
+
+std::vector<std::string> font_families(bool mono_only) {
+  auto lower = [](std::string s) { for (char& c : s) if (c >= 'A' && c <= 'Z') c += 32; return s; };
+  std::unordered_set<std::string> usable;                 // what find_face can match
+  const int count = Fl::set_fonts(nullptr);
+  for (int i = FL_FREE_FONT; i < count; i++) {
+    int attr = 0;
+    const char* n = Fl::get_font_name(static_cast<Fl_Font>(i), &attr);
+    if (n && !attr) usable.insert(lower(n));
+  }
+  std::map<std::string, std::string> found;               // by lower case, so the order ignores case
+  FcPattern* any = FcPatternCreate();
+  FcObjectSet* want = FcObjectSetBuild(FC_FAMILY, FC_SPACING, FC_CHARSET, FC_SCALABLE, static_cast<char*>(nullptr));
+  FcFontSet* set = any && want ? FcFontList(nullptr, any, want) : nullptr;
+  for (int i = 0; set && i < set->nfont; i++) {
+    FcPattern* p = set->fonts[i];
+    FcChar8* name = nullptr; FcCharSet* chars = nullptr; int spacing = FC_PROPORTIONAL; FcBool scalable = FcFalse;
+    if (FcPatternGetString(p, FC_FAMILY, 0, &name) != FcResultMatch) continue;
+    if (FcPatternGetBool(p, FC_SCALABLE, 0, &scalable) != FcResultMatch || !scalable) continue;
+    if (FcPatternGetCharSet(p, FC_CHARSET, 0, &chars) != FcResultMatch || !FcCharSetHasChar(chars, 'a') || !FcCharSetHasChar(chars, 'Z') || !FcCharSetHasChar(chars, '0')) continue;
+    FcPatternGetInteger(p, FC_SPACING, 0, &spacing);
+    if (mono_only && spacing != FC_MONO && spacing != FC_DUAL) continue;
+    const std::string family = reinterpret_cast<const char*>(name), key = lower(family);
+    if (std::any_of(std::begin(kNormal), std::end(kNormal), [&](const char* w) { return usable.count(key + lower(w)) != 0; })) found.emplace(key, family);
+  }
+  if (set) FcFontSetDestroy(set);
+  if (want) FcObjectSetDestroy(want);
+  if (any) FcPatternDestroy(any);
+  std::vector<std::string> out;
+  for (auto& f : found) out.push_back(std::move(f.second));
+  return out;
+}
+
 void theme_init() {
   Fl::scheme("none");
   for (Fl_Boxtype b : {FL_UP_BOX, FL_THIN_UP_BOX, FL_BORDER_BOX, FL_ENGRAVED_BOX, FL_EMBOSSED_BOX, FL_ROUND_UP_BOX})
@@ -301,7 +357,8 @@ void theme_init() {
   Fl_Tooltip::margin_width(5);
   Fl_Tooltip::margin_height(3);
 
-  theme.size = std::clamp(atoi(cfg("font_size", "12").c_str()), 9, 24);
+  g_fonts = fonts_saved();
+  theme.size = g_fonts.size;
   theme_restore();
   g_ready = true;
 
@@ -314,7 +371,7 @@ void theme_init() {
 void theme_zoom(int delta) {
   const int s = std::clamp(theme.size + delta, 9, 24);
   if (s == theme.size) return;
-  theme.size = s;
+  theme.size = g_fonts.size = s;
   apply_size();
   cfg_set("font_size", std::to_string(s));
   relayout();

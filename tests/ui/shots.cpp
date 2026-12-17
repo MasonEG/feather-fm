@@ -149,6 +149,21 @@ static void theme_tests() {
   CHECK(!theme_set("nope")); CHECK(!theme_set("user:../../etc/passwd")); CHECK(theme_current() == "bloomberg");
   // the picker previews, and cancelling restores
   dlg_themes(); auto* d = static_cast<Dialog*>(last_dialog()); key(d, FL_Home); CHECK(theme_current() == "blender-dark"); key(d, FL_Escape); pump(50); CHECK(theme_current() == "bloomberg");
+  // the font picker: choosing, filtering, size, cancelling
+  {
+    auto list_of = [](Dialog* f) { for (int i = 0; i < f->children(); ++i) if (auto* l = dynamic_cast<ListBox*>(f->child(i))) return l; return (ListBox*)nullptr; };
+    const auto fams = font_families(false), monos = font_families(true); CHECK(!fams.empty()); CHECK(!monos.empty()); CHECK(monos.size() <= fams.size());
+    theme_set("blender-dark"); const Fonts was = fonts_current();
+    for (auto& n : {fams.front(), fams.back()}) { Fonts f = was; f.ui = n; fonts_preview(f); CHECK(std::string(Fl::get_font(theme.font)).find(n) == 0); }
+    fonts_restore(); const std::string face = Fl::get_font(theme.font);
+    dlg_fonts(); auto* f = static_cast<Dialog*>(last_dialog()); pump(50); CHECK(list_of(f)->count() == (int)fams.size() + 1);
+    type(f, fams.back().c_str()); pump(50); CHECK(list_of(f)->count() >= 2 && list_of(f)->count() <= (int)fams.size() + 1); CHECK(Fl::get_font(theme.font) == face);
+    key(f, FL_Page_Down); CHECK(fonts_current().ui == fams.back()); CHECK(cfg("ui_font", "") == "");
+    key(f, FL_Escape); pump(50); CHECK(Fl::get_font(theme.font) == face); CHECK(fonts_current().ui.empty());
+    dlg_fonts(); f = static_cast<Dialog*>(last_dialog()); key(f, FL_Down); key(f, FL_Down); const std::string picked = fonts_current().ui; CHECK(!picked.empty()); key(f, FL_Enter); pump(50);
+    CHECK(cfg("ui_font", "") == picked); fonts_restore(); CHECK(fonts_current().ui == picked); CHECK(fonts_current().size == was.size);
+    fonts_set(was); theme_set("bloomberg");
+  }
   // user themes: inheritance, bad lines reported but harmless
   std::string td = root + "/config/feather-fm/themes"; mkdir((root + "/config/feather-fm").c_str(), 0700); mkdir(td.c_str(), 0700);
   std::ofstream(td + "/mine.theme") << "name=Mine\ninherit=salmon\nbg=#123\ntext=oops\n"; std::string err;
@@ -252,6 +267,7 @@ static void shots() {
   f[0]->value("IMG_"); f[1]->value("ridge-"); f[2]->value("[C]_[N][E]"); f[0]->do_callback(); pump(200); shot("batch-rename", d); done(d);
   op_copy({D("Documents/summary.ods")}, D("ledger")); pump(500); shot("conflict", last_dialog());
   dlg_themes(); pump(50); shot("themes", last_dialog()); done(last_dialog());
+  dlg_fonts(); pump(50); shot("fonts", last_dialog()); done(last_dialog());
   dlg_operations(); pump(50); shot("operations", last_dialog()); done(last_dialog()); conflicts_cancel_all(); pump(200);
   dlg_properties({D("orbit-sim")}); pump(400); shot("properties", last_dialog()); done(last_dialog());
   dlg_properties({D("orbit-sim/run.sh")}); pump(300); key(last_dialog(), FL_Right); shot("permissions", last_dialog()); done(last_dialog());

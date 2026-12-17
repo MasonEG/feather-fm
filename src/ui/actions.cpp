@@ -170,6 +170,7 @@ std::vector<Action> build() {
     std::string err; const bool ok = theme_set(s, &err);
     if (!err.empty()) w.flash("Theme: " + err, true); else if (ok) w.flash("Theme applied");
   });
+  add("font", "Font...", "Ctrl+Shift+G", V, any, [](W, S) { dlg_fonts(); });
   add("toggle_light", "Switch light / dark", "Ctrl+Shift+L", V, any, [](W, S) { theme_toggle_light(); });
   add("zoom_reset", "Normal size", "Ctrl+0", V, any, [](W, S) { theme_zoom(12 - theme.size); });
   add("reload", "Reload", "F5, Ctrl+R", V, any, [](W w, S) { w.view().reload(); });
@@ -252,7 +253,7 @@ bool key_matches(const Key& k, int ev, int st) {
 // Safe while a text field, the sidebar or the preview has the focus: none of these act on files.
 bool window_level(const char* id) {
   static const char* ok[] = {"focus_path", "search", "search_content", "palette", "new_window", "new_tab", "close_tab", "reopen_tab", "next_tab", "prev_tab", "other_pane", "focus_sidebar",
-    "close_window", "quit", "operations", "shortcuts", "menu", "sidebar", "preview", "split", "zoom_in", "zoom_out", "zoom_reset", "theme", "toggle_light", "reload", "back", "forward", "up", "home", "terminal", "view_list", "view_compact", "view_thumbs"};
+    "close_window", "quit", "operations", "shortcuts", "menu", "sidebar", "preview", "split", "zoom_in", "zoom_out", "zoom_reset", "theme", "font", "toggle_light", "reload", "back", "forward", "up", "home", "terminal", "view_list", "view_compact", "view_thumbs"};
   for (auto* s : ok) if (!strcmp(s, id)) return true;
   return false;
 }

@@ -37,6 +37,14 @@ void fill_row(int x, int y, int w, int h, Fl_Color c);            // selection o
 std::string cap(const std::string& capitals);                     // "FREE" stays or becomes "Free", by theme
 Fl_Boxtype field_box(); Fl_Boxtype thumb_box();
 const ::Fl_Menu_* menu_look();                                // pass to Fl_Menu_Item::popup for themed menus
+// Font choices; an empty name means automatic: the theme's own font, or the first good one installed.
+struct Fonts { std::string ui, mono; int size = 12; };
+Fonts fonts_current();
+void fonts_preview(const Fonts&);                                 // applies to every window without remembering
+void fonts_set(const Fonts&);                                     // applies and remembers
+void fonts_restore();                                             // back to the remembered choice
+std::string fonts_automatic(bool mono);                           // the name automatic stands for now
+std::vector<std::string> font_families(bool mono_only);           // installed, with Latin letters and usable by name, sorted
 void theme_zoom(int delta);   // font size 9..24, redraws all windows
 
 // ---------- config.cpp: ~/.config/feather-fm/config (key=value) ----------
@@ -103,7 +111,7 @@ void dlg_properties(const std::vector<std::string>& paths);              // tabs
 void dlg_open_with(const std::vector<std::string>& paths);
 void dlg_bulk_rename(const std::vector<std::string>& paths);             // template/find-replace/regex/numbering/case + live preview
 void dlg_compress(const std::vector<std::string>& paths, const std::string& dir);
-void dlg_themes(); void dlg_connect(MainWindow&); void dlg_shortcuts(); void dlg_operations();
+void dlg_themes(); void dlg_fonts(); void dlg_connect(MainWindow&); void dlg_shortcuts(); void dlg_operations();
 bool dlg_confirm(const std::string& title, const std::string& msg, const std::string& ok, bool danger); // modal, default = Cancel
 bool dlg_text(const std::string& title, const std::string& label, std::string& value);                 // modal
 void dialogs_install_op_hooks();                                        // conflict prompt + progress

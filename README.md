@@ -8,7 +8,7 @@ All windows share one process, so another window costs little. C++20, FLTK 1.4, 
 Needs CMake, Ninja, git, a C++20 compiler, and these packages (Debian, Ubuntu and Pop!_OS names):
 
     sudo apt install libglib2.0-dev libarchive-dev libwayland-dev wayland-protocols libxkbcommon-dev libdbus-1-dev \
-        libcairo2-dev libpango1.0-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev
+        libcairo2-dev libpango1.0-dev libfontconfig-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev
 
     tools/setup.sh                 # downloads FLTK 1.4.5 into third_party/ and applies patches/
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -71,6 +71,8 @@ F1 lists every shortcut. The main ones:
 
 Settings are kept in `~/.config/feather-fm/config` (or under `$XDG_CONFIG_HOME`), one `key=value` per line, and your own themes
 in `~/.config/feather-fm/themes/`. Close every window before editing `config`: it is read at start and rewritten while running.
+
+Fonts and their size are easiest to choose in Menu > View > Font... (Ctrl+Shift+G), which previews them as you move through the list.
 
 | Key | Meaning |
 | --- | --- |
