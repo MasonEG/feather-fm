@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: feather-fm
+Source: https://github.com/MasonEG/feather-fm
+
+Files: *
+Copyright: 2026 MasonEG
+License: GPL-3
+ This program is free software: you can redistribute it and/or modify it under the terms of the
+ GNU General Public License version 3 as published by the Free Software Foundation.
+ .
+ It is distributed WITHOUT ANY WARRANTY. The full text is in the LICENSE file in this folder
+ and, on Debian systems, in /usr/share/common-licenses/GPL-3.
+Comment: The libraries built into the program have their own licences: see THIRD-PARTY.md and LICENSE.*.txt here.

@@ -67,7 +67,16 @@ F1 lists every shortcut. The main ones:
 | Ctrl+1 / 2 / 3, Ctrl + / - / 0 | list, compact, thumbnails; zoom |
 | F4, Ctrl+Shift+O | terminal here, file operations |
 
-Settings are kept in `~/.config/feather-fm/config`.
+## Settings
+
+Settings are kept in `~/.config/feather-fm/config` (or under `$XDG_CONFIG_HOME`), one `key=value` per line, and your own themes
+in `~/.config/feather-fm/themes/`. Close every window before editing `config`: it is read at start and rewritten while running.
+
+| Key | Meaning |
+| --- | --- |
+| `font_size` | 9 to 24, default 12; also Ctrl + / - / 0 |
+| `ui_font` | font of lists, menus and dialogs, such as `ui_font=Inter` |
+| `font` | monospace font, for file previews and all text in monospace themes such as Bloomberg |
 
 ## Copying and dragging files between apps
 
@@ -88,3 +97,7 @@ On X11 other apps receive copied or dragged files as text only.
 
 Callbacks that outlive a widget go through `weak_ref` or an alive token, and widgets are freed with
 `Fl::delete_widget`, so closing a window from its own handlers is safe.
+
+## Licence
+
+GNU General Public License, version 3 only: see `LICENSE`. Built-in libraries are listed in `data/THIRD-PARTY.md`.
