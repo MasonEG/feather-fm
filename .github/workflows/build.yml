@@ -34,6 +34,7 @@ jobs:
           - { image: 'fedora:latest', setup: 'dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth which dejavu-sans-fonts ./dist/*.rpm' }
           - { image: 'opensuse/tumbleweed', setup: 'zypper -n install xorg-x11-server-Xvfb xauth which dejavu-fonts && zypper -n --no-gpg-checks install ./dist/*.rpm' }
           - { image: 'archlinux:latest', setup: 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth which ttf-dejavu glib2 libarchive pango cairo libxinerama libxcursor libxfixes wayland libxkbcommon dbus && mkdir /t && tar -C /t --strip-components=1 -xzf dist/*.tar.gz && /t/install.sh /usr' }
+    name: install on ${{ matrix.image }}
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     steps:
@@ -45,7 +46,9 @@ jobs:
       - name: Start it and check it keeps running
         run: |
           feather-fm --version
-          rc=0; timeout 8 xvfb-run -a feather-fm --new-process /usr || rc=$?
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 3
+          rc=0; DISPLAY=:99 timeout 8 feather-fm --new-process /usr || rc=$?
           test "$rc" = 124
   release:
     if: startsWith(github.ref, 'refs/tags/v')
