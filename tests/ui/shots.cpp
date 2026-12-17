@@ -29,7 +29,9 @@ static bool live = false;
 extern "C" void __real__ZN16Fl_Double_Window4showEv(Fl_Double_Window* w);
 extern "C" void __wrap__ZN16Fl_Double_Window4showEv(Fl_Double_Window* w) {
   if (live) __real__ZN16Fl_Double_Window4showEv(w);
-  shown_list.push_back(w); shown_names.push_back(w->label() ? w->label() : "(no title)"); w->set_visible();
+  // Without a window manager FLTK shows a window again to focus it; count it once.
+  if (!w->visible()) { shown_list.push_back(w); shown_names.push_back(w->label() ? w->label() : "(no title)"); }
+  w->set_visible();
   if (w->modal() && on_modal) on_modal(w);
 }
 // Invented places: the real ones would show the user's disks and bookmarks.
