@@ -93,10 +93,6 @@ static void shot(const std::string& name, Fl_Widget* w) {
   std::string p = outdir + "/" + name + ".png"; int r = fl_write_png(p.c_str(), im); delete im;
   printf("%s %s\n", r ? "FAILED" : "wrote", p.c_str());
 }
-static void check_shown(size_t before, size_t more) {
-  CHECK(shown_list.size() == before + more);
-  if (shown_list.size() != before + more) for (size_t i = before; i < shown_names.size(); ++i) printf("      shown: %s\n", shown_names[i].c_str());
-}
 static Fl_Double_Window* last_dialog() { return shown_list.empty() ? nullptr : shown_list.back(); }
 static void done(Fl_Double_Window* w) { w->do_callback(); pump(20); }
 static MainWindow* window(const std::string& path, int w = 1100, int h = 640) {
@@ -107,6 +103,10 @@ static std::string D(const std::string& s) { return demo + "/" + s; }
 // ---------- checks ----------
 static int fails = 0;
 #define CHECK(c) do { bool ok_ = (c); printf("%s  %s\n", ok_ ? "ok  " : "FAIL", #c); fails += !ok_; } while (0)
+static void check_shown(size_t before, size_t more) {
+  CHECK(shown_list.size() == before + more);
+  if (shown_list.size() != before + more) for (size_t i = before; i < shown_names.size(); ++i) printf("      shown: %s\n", shown_names[i].c_str());
+}
 static bool exists(const std::string& p) { struct stat s; return !lstat(p.c_str(), &s); }
 static int key(Fl_Window* w, int k, int state = 0, const char* t = "") {
   static char buf[8]; snprintf(buf, sizeof buf, "%s", t); Fl::e_keysym = Fl::e_original_keysym = k; Fl::e_state = state; Fl::e_text = buf; Fl::e_length = (int)strlen(buf);
