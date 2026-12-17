@@ -1,6 +1,9 @@
 // Private to the read side of the core (post, listing, search, places, openers, util).
 #pragma once
 #include "core.h"
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -58,5 +61,15 @@ struct Cb {
   }
   void drop() const { post([p = p] { *p = nullptr; }); }
 };
+// For the few places that need an answer before they can draw (menus): runs job on a worker and waits at
+// most ms for it, so a dead mount costs one short pause. A default T means it was too slow.
+template <class T, class F>
+T wait_for(const std::string& path, int ms, F job) {
+  struct S { std::mutex m; std::condition_variable cv; bool done = false; T v{}; };
+  auto s = std::make_shared<S>();
+  submit(Lane::Quick, path, [s, job] { T v = job(); std::lock_guard l(s->m); s->v = std::move(v); s->done = true; s->cv.notify_one(); });
+  std::unique_lock l(s->m);
+  return s->cv.wait_for(l, std::chrono::milliseconds(ms), [&] { return s->done; }) ? std::move(s->v) : T{};
+}
 }  // namespace rd
 }  // namespace tk

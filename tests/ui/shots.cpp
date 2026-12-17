@@ -175,6 +175,67 @@ static void theme_tests() {
   std::ofstream(cd + "/is_dark") << "true"; theme_mode_set("system"); CHECK(theme_current() == "bloomberg"); std::ofstream(cd + "/is_dark") << "false"; theme_restore(); CHECK(theme.light);
   cfg_set("theme_dark", "blender-dark"); theme_mode_set("dark"); mw_request_close(*m); pump(50);
 }
+// ---------- git and running files ----------
+static int sh(const std::string& c) { return system(("cd '" + demo + "' && export GIT_CONFIG_NOSYSTEM=1 && { " + c + "; } >/dev/null 2>&1").c_str()); }
+static bool make_repo() {
+  std::ofstream(demo + "/.gitconfig") << "[user]\n\tname = Sam Reed\n\temail = sam@example.invalid\n[init]\n\tdefaultBranch = main\n";
+  return !sh("cd orbit-sim && truncate -s 2000 data/ephemeris-2026.csv trajectory.mp4 results-may.tar.gz energy.log build/orbit && printf 'build/\\n*.mp4\\n' > .gitignore && git init -q && git add -A && git commit -qm 'Import the simulator'"
+             " && git checkout -q -b adaptive-step && echo '// todo' >> src/state.h && git commit -qam 'Try an adaptive step size' && git checkout -q main && printf 'Units are km and days.\\n' >> README.md && git commit -qam 'Say which units are used'"
+             " && git clone -q --bare . ../server.git && git remote add origin ../server.git && git fetch -q && git branch -q -u origin/main && git branch -q plot-labels && rm -f ../.hold");
+}
+static std::vector<TextIn*> inputs(Fl_Group* d) { std::vector<TextIn*> f; for (int i = 0; i < d->children(); ++i) if (auto* t = dynamic_cast<TextIn*>(d->child(i))) f.push_back(t); return f; }
+static std::vector<ListBox*> lists(Fl_Group* d) { std::vector<ListBox*> f; for (int i = 0; i < d->children(); ++i) if (auto* t = dynamic_cast<ListBox*>(d->child(i))) f.push_back(t); return f; }
+static Btn* button(Fl_Group* d, const char* l) { for (int i = 0; i < d->children(); ++i) if (auto* t = dynamic_cast<Btn*>(d->child(i))) if (t->label() && !strncmp(t->label(), l, strlen(l))) return t; return nullptr; }
+static void put(TextIn* i, const std::string& s) { i->value(s.c_str()); i->do_callback(); pump(30); }
+static std::string read_all(const std::string& p) { std::ifstream f(p); return std::string(std::istreambuf_iterator<char>(f), {}); }
+static void wait_for(std::function<bool()> f, int ms = 8000) { for (int t = 0; t < ms && !f(); t += 20) pump(20); }
+static void run_tests() {
+  // A stand-in terminal, so nothing opens on the screen.
+  std::ofstream(demo + "/term") << "#!/bin/sh\n[ \"$1\" = -e ] && shift\nexec \"$@\" </dev/null >\"" + root + "/screen\" 2>&1\n"; chmod((demo + "/term").c_str(), 0755);
+  cfg_set("terminal", demo + "/term"); run_load(); mkdir(D("run").c_str(), 0755);
+  text("run/hello.py", "import sys\nprint('hi', sys.argv[0])\n", 0); text("run/tool.sh", "#!/bin/sh\necho tool \"$PWD\"\n", 0); chmod(D("run/tool.sh").c_str(), 0755); text("run/plain.txt", "x", 0);
+  MainWindow* m = window(D("run")); auto screen = [] { std::string s; wait_for([&] { s = read_all(root + "/screen"); return s.find("Press Enter") != s.npos; }); unlink((root + "/screen").c_str()); return s; };
+  m->view().select_paths({D("run/tool.sh")}); pump(50); CHECK(run_action(*m, "execute")); CHECK(screen().find("tool " + D("run")) == 0);
+  m->view().select_paths({D("run/hello.py")}); pump(50); CHECK(!run_action(*m, "execute"));                    // not marked executable
+  size_t n = shown_list.size(); CHECK(run_action(*m, "execute_with", "python3")); CHECK(screen().find("hi " + D("run/hello.py")) == 0); check_shown(n, 0);
+  CHECK(run_action(*m, "execute_with")); pump(300); check_shown(n, 1); auto* d = static_cast<Dialog*>(last_dialog()); CHECK(std::string(inputs(d)[0]->value()) == "python3");
+  put(inputs(d)[0], "python3 -u"); key(d, FL_Enter); CHECK(screen().find("hi ") == 0);
+  struct stat st; stat(D("run/hello.py").c_str(), &st); CHECK(!(st.st_mode & 0111));                              // running with a program changes nothing
+  m->view().select_paths({D("run")}); run_action(*m, "execute_with"); m->view().select_paths({D("run/plain.txt")}); pump(50); CHECK(!run_action(*m, "execute"));
+  // the commands window: a type belongs to one command only, and the choice is kept
+  dlg_run_commands(); pump(100); d = static_cast<Dialog*>(last_dialog()); auto* l = lists(d)[0]; const int had = l->count(); CHECK(had == (int)run_default_rules().size());
+  button(d, "New")->do_callback(); put(inputs(d)[0], ".PY, foo"); put(inputs(d)[1], "uv run --x %f"); d->def->do_callback(); pump(100); CHECK(l->count() == had + 1);
+  CHECK(cfg("run_commands", "").find("pyw=python3\n") == 0); CHECK(cfg("run_commands", "").find("py foo=uv run --x %f\n") != std::string::npos); run_load(); CHECK(cfg("run_commands", "").find("py foo=") != std::string::npos);
+  put(inputs(d)[1], ""); d->def->do_callback(); pump(50); CHECK(cfg("run_commands", "").find("py foo=uv") != std::string::npos);
+  button(d, "Remove")->do_callback(); pump(50); CHECK(l->count() == had); done(d); cfg_set("run_commands", ""); run_load(); mw_request_close(*m); pump(50);
+}
+static void git_tests() {
+  if (!git_installed()) { puts("git is not installed, skipped"); return; }
+  CHECK(make_repo()); const std::string repo = D("orbit-sim"); MainWindow* m = window(repo); m->view().select_none(); pump(50);
+  GitHead g = git_here(*m); CHECK(g.root == repo && g.branch == "main"); CHECK(!run_action(*m, "git_init") && !run_action(*m, "git_stage"));
+  // a repository seen from the folder above is reached by selecting it
+  m->view().go(demo); pump(700); CHECK(!git_here(*m)); m->view().select_paths({repo}); pump(50); CHECK(git_here(*m).root == repo); m->view().go(repo); pump(700);
+  // stage from the list, commit
+  { std::ofstream(repo + "/README.md", std::ios::app) << "more\n"; std::ofstream(repo + "/new file.txt") << "x\n"; } pump(700);
+  m->view().select_paths({repo + "/new file.txt"}); pump(50); CHECK(run_action(*m, "git_stage")); pump(500);
+  CHECK(run_action(*m, "git_status")); auto* d = static_cast<Dialog*>(last_dialog()); auto* l = lists(d)[0]; wait_for([&] { return l->count() == 2; }); CHECK(l->count() == 2); pump(300); CHECK(lists(d)[1]->count() > 4);
+  CHECK(!d->def->active()); put(inputs(d)[0], "Add a file"); CHECK(d->def->active()); d->def->do_callback(); wait_for([&] { return l->count() == 1; }); CHECK(l->count() == 1); CHECK(!sh("cd orbit-sim && git log -1 --format=%s | grep -qx 'Add a file' && test \"$(git status --porcelain)\" = ' M README.md'"));
+  l->take_focus(); l->select(0); key(d, ' ', 0, " "); wait_for([&] { return d->def->label() == std::string("Commit (1 file)"); }); CHECK(std::string(d->def->label()) == "Commit (1 file)"); key(d, ' ', 0, " "); wait_for([&] { return d->def->label() == std::string("Commit"); }); CHECK(std::string(d->def->label()) == "Commit");
+  size_t n = shown_list.size(); dlg_git_status(g); CHECK(shown_list.size() == n); done(d);                          // one window for each repository
+  // push, then checkout: refused when it would overwrite, done when it would not
+  run_action(*m, "git_push"); wait_for([&] { return !sh("cd orbit-sim && test $(git rev-parse main) = $(git -C ../server.git rev-parse main)"); }); CHECK(!sh("cd orbit-sim && test $(git rev-parse main) = $(git -C ../server.git rev-parse main)"));
+  { std::ofstream(repo + "/src/state.h", std::ios::app) << "mine\n"; } const std::string mine = read_all(repo + "/src/state.h");
+  m->view().select_none(); n = shown_list.size(); run_action(*m, "git_checkout"); d = static_cast<Dialog*>(last_dialog()); l = lists(d)[0]; wait_for([&] { return l->count() >= 3; }); CHECK(l->count() == 3);
+  put(inputs(d)[0], "adaptive-step"); CHECK(l->count() == 1); d->def->do_callback(); wait_for([&] { return shown_list.size() == n + 2; }); check_shown(n, 2); CHECK(git_head_wait(repo, 1000).branch == "main" && read_all(repo + "/src/state.h") == mine); done(last_dialog());
+  put(inputs(d)[0], "-x"); d->def->do_callback(); pump(300); CHECK(d->shown() || d->visible()); put(inputs(d)[0], "try/new"); CHECK(l->count() == 2); d->def->do_callback(); wait_for([&] { return git_head_wait(repo, 1000).branch == "try/new"; });
+  CHECK(git_head_wait(repo, 1000).branch == "try/new" && read_all(repo + "/src/state.h") == mine); pump(200);
+  run_action(*m, "git_stash"); wait_for([&] { return read_all(repo + "/src/state.h") != mine; }); CHECK(read_all(repo + "/src/state.h") != mine); pump(300); run_action(*m, "git_unstash"); wait_for([&] { return read_all(repo + "/src/state.h") == mine; }); CHECK(read_all(repo + "/src/state.h") == mine); pump(300);
+  run_action(*m, "git_log"); d = static_cast<Dialog*>(last_dialog()); wait_for([&] { return lists(d)[1]->count() > 5; }); CHECK(lists(d)[0]->count() == 3 && lists(d)[1]->count() > 5); done(d);
+  // clone, and what it says when that fails
+  m->view().go(D("Documents")); pump(700); dlg_git_clone(*m, D("Documents")); d = static_cast<Dialog*>(last_dialog()); CHECK(!d->def->active()); put(inputs(d)[0], demo + "/nothing.git"); CHECK(std::string(inputs(d)[2]->value()) == "nothing"); d->def->do_callback(); wait_for([&] { return d->def->active(); }); CHECK(!exists(D("Documents/nothing")) && git_clones() == 0);
+  put(inputs(d)[0], demo + "/server.git"); CHECK(std::string(inputs(d)[2]->value()) == "server"); put(inputs(d)[2], "copy"); put(inputs(d)[0], demo + "/server.git/"); CHECK(std::string(inputs(d)[2]->value()) == "copy"); d->def->do_callback();
+  wait_for([&] { return m->view().path() == D("Documents/copy"); }); CHECK(m->view().path() == D("Documents/copy") && exists(D("Documents/copy/README.md"))); mw_request_close(*m); pump(100);
+}
 static void tests() {
   MainWindow* m = window(D("orbit-sim")); FileView& v = m->view();
   CHECK(v.stats().total >= 10); CHECK(v.path() == D("orbit-sim"));
@@ -272,6 +333,16 @@ static void shots() {
   dlg_properties({D("orbit-sim")}); pump(400); shot("properties", last_dialog()); done(last_dialog());
   dlg_properties({D("orbit-sim/run.sh")}); pump(300); key(last_dialog(), FL_Right); shot("permissions", last_dialog()); done(last_dialog());
   ask_credentials("The authenticity of host 'nas.example' can't be established.\nED25519 key fingerprint is SHA256:3vXo9n0wqk7Yc2Jt5LrFhZ8mQe1aUdPbGsKiTx4R6yM.\nIf this is not the key you expect, someone may be intercepting the connection.\nOK means: Log In Anyway", "", [](Credentials) {}); shot("host-key", last_dialog()); done(last_dialog());
+  cfg_set("terminal", ""); run_load(); dlg_run_commands(); pump(200); shot("run-commands", last_dialog()); done(last_dialog());
+  text("run/main.py", "print(1)\n", 0); execute_with(*m, D("run/main.py"), ""); pump(300); shot("execute-with", last_dialog()); done(last_dialog());
+  if (make_repo()) {
+    sh("cd orbit-sim && echo 'New: --days accepts fractions.' >> README.md && sed -i 's/dt \\* dt/h2/' src/integrator.cpp && git add src && echo x > src/kepler.cpp && rm LICENSE && echo a >> docs/notes.pdf && git add docs");
+    m->view().go(D("orbit-sim")); pump(700); m->view().select_none(); shot("git-bar", m); GitHead g = git_here(*m);
+    dlg_git_status(g); pump(600); for (int i = 0; i < 3; ++i) lists(last_dialog())[0]->key(FL_Down); pump(400); put(inputs(last_dialog())[0], "Use the squared step"); shot("git-status", last_dialog()); done(last_dialog());
+    dlg_git_checkout(g); pump(400); shot("git-checkout", last_dialog()); put(inputs(last_dialog())[0], "plot"); shot("git-checkout-new", last_dialog()); done(last_dialog());
+    dlg_git_log(g, ""); pump(600); shot("git-log", last_dialog()); done(last_dialog());
+    dlg_git_clone(*m, D("Documents")); put(inputs(last_dialog())[0], "MasonEG/feather-fm"); shot("git-clone", last_dialog()); done(last_dialog());
+  }
   dlg_shortcuts(); shot("shortcuts", last_dialog()); done(last_dialog());
   on_modal = [](Fl_Double_Window* w) { shot("confirm", w); }; dlg_confirm("Delete permanently", "Permanently delete 3 items?\nThey will not go to the trash and cannot be restored.", "Delete 3 items", true); on_modal = nullptr;
 }
@@ -288,7 +359,7 @@ int main(int argc, char** argv) {
   mkdir((root + "/config").c_str(), 0700); mkdir((root + "/data").c_str(), 0700); make_files();
   Fl::lock(); set_poster([](Fn f) { { std::lock_guard l(qm); q.push_back(std::move(f)); } Fl::awake(); });
   cfg_set("font_size", size); theme_init(); dialogs_install_op_hooks();
-  if (test) { theme_tests(); tests(); } else { if (!pick.empty() && !theme_set(pick)) { puts("no such theme"); return 2; } live ? menu_shot() : shots(); }
+  if (test) { theme_tests(); run_tests(); git_tests(); tests(); } else { if (!pick.empty() && !theme_set(pick)) { puts("no such theme"); return 2; } live ? menu_shot() : shots(); }
   auto all = MainWindow::all(); for (auto* w : all) mw_request_close(*w);
   close_all_dialogs(); pump(50); core_shutdown(); set_poster({});
   nftw(root.c_str(), [](const char* p, const struct stat*, int, FTW*) { return remove(p); }, 32, FTW_DEPTH | FTW_PHYS);

@@ -62,8 +62,11 @@ public:
   void select(int i, bool notify = true); int selected() const { return sel_; }
   bool takes_focus = true, activate_on_click = false;
   bool key(int k);                        // navigation key; true if used
+protected:
+  int handle(int) override;
+  int at(int my) const { int i = top_ + (my - y() - 1) / theme.row_h; return my > y() && i < n_ ? i : -1; }
 private:
-  void draw() override; int handle(int) override;
+  void draw() override;
   int rows() const; void clamp();
   int n_ = 0, sel_ = -1, top_ = 0; bool drag_ = false;
 };
@@ -111,5 +114,6 @@ void mw_escape(MainWindow&);
 void mw_focus_sidebar(MainWindow&);
 void mw_ops_changed(const OpStatus*);     // status lines; a finished op also refreshes free space
 MainWindow* mw_active();                  // most recently focused window, or nullptr
-void popup_main_menu(MainWindow&, int x, int y);
+void popup_main_menu(MainWindow&, int x, int y); void popup_git_menu(MainWindow&, int x, int y);
+void mw_git_changed();                    // ask again for the branch shown in each window
 }

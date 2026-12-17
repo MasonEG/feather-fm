@@ -1,5 +1,6 @@
 #include "commandbar.h"
 #include "sidebar.h"
+#include <glib.h>
 #include <FL/Fl_Menu_Item.H>
 #include <FL/fl_draw.H>
 #include <algorithm>
@@ -46,7 +47,7 @@ struct MainWindow::Impl {
   std::vector<std::string> closed;
   double split = 0.5; int side_w = 0, prev_w = 0, laid_size = 0;
   std::string msg; bool msg_err = false, closing = false, pending = false;
-  Space space; std::string space_path, shown;
+  Space space; std::string space_path, shown, git_path; double git_at = 0;
   explicit Impl(MainWindow* win) : w(win) {}
 
   Pane& pane() { return *panes[(size_t)focus]; }
@@ -60,7 +61,7 @@ struct MainWindow::Impl {
   void relayout() { layout(); root->redraw(); schedule(); }
   void schedule() { if (!pending) { pending = true; Fl::add_timeout(0.015, do_refresh, this); } }
   void refresh();
-  void ask_space(const std::string& path);
+  void ask_space(const std::string& path), ask_git();
   void show_side(bool on), show_prev(bool on);
   void save_layout();
   static void clear_msg(void* v) { auto* d = static_cast<Impl*>(v); d->msg.clear(); d->status->redraw(); }
@@ -290,6 +291,15 @@ void Impl::ask_space(const std::string& path) {
   space_path = path;
   disk_space(path, [ref = weak_ref(w), path](Space s) { if (auto* w = ref(); w && w->d->space_path == path) { w->d->space = s; w->d->status->redraw(); } });
 }
+// Looks again at most once a second, so a branch changed in a terminal shows soon without work on every click.
+void Impl::ask_git() {
+  std::string at = w->view().path(); if (at.empty() || at[0] != '/') at.clear();
+  const double now = (double)g_get_monotonic_time() / 1e6;
+  if (at == git_path && now - git_at < 1) return;
+  git_path = at; git_at = now;
+  if (at.empty()) bar->set_git({});
+  else git_head(at, [ref = weak_ref(w), at](GitHead h) { if (auto* w = ref(); w && w->d->git_path == at) w->d->bar->set_git(h); });
+}
 void Impl::do_preview(void* v) {
   auto* d = static_cast<Impl*>(v);
   if (!d->prev) return;
@@ -311,6 +321,7 @@ void Impl::refresh() {
   status->redraw();
   std::string at = !v.path().empty() && v.path()[0] == '/' ? v.path() : home_dir();
   if (at != space_path) { space = {}; ask_space(at); }
+  ask_git();
   if (prev) { Fl::remove_timeout(do_preview, this); Fl::add_timeout(0.12, do_preview, this); }
 }
 void Impl::show_side(bool on) {
@@ -412,7 +423,7 @@ void MainWindow::flash(const std::string& m, bool err) {
   Fl::remove_timeout(Impl::clear_msg, d.get()); Fl::add_timeout(err ? 10 : 4, Impl::clear_msg, d.get());
 }
 int MainWindow::handle(int e) {
-  if (e == FL_FOCUS) last_active = this;
+  if (e == FL_FOCUS) { last_active = this; d->schedule(); }
   int r = Fl_Double_Window::handle(e);
   if (r || (e != FL_KEYBOARD && e != FL_SHORTCUT)) return r;
   // FLTK also offers unhandled keys to the window under the mouse. Only act on our own keys, or a
@@ -440,6 +451,7 @@ void mw_escape(MainWindow& w) {
   else { w.view().select_none(); if (!w.d->msg.empty()) Impl::clear_msg(w.d.get()); }
   w.view().take_focus();
 }
+void mw_git_changed() { for (auto* w : windows()) { w->d->git_at = 0; w->d->schedule(); } }
 void mw_focus_sidebar(MainWindow& w) { if (!w.d->side) w.toggle_sidebar(); w.d->side->focus_list(); }
 void mw_ops_changed(const OpStatus* ended) {
   for (auto* w : windows()) { w->d->status->redraw(); if (ended) w->d->ask_space(w->d->space_path.empty() ? home_dir() : w->d->space_path); }
@@ -457,6 +469,7 @@ OpDone select_when_done(MainWindow* w, const std::string& dir) {
 }
 
 static bool confirm_running() {
+  if (git_clones() && !dlg_confirm("Cloning", "A repository is still being cloned. Quitting now cancels it and removes the unfinished folder.", "Quit", true)) return false;
   size_t n = ops_active().size();
   return !n || dlg_confirm("Operations running", count_of(n, "file operation") + (n == 1 ? " is" : " are") + " still running. Quitting now cancels " + (n == 1 ? "it." : "them.") + "\nFiles already finished stay where they are.", "Quit", true);
 }

@@ -22,6 +22,16 @@ bool archives(W w) { if (!real_sel(w) || nsel(w) > 100) return false; for (auto&
 bool one_dir(W w) { if (!one(w) || in_trash(w)) return false; auto e = w.view().selected_entries(); return e.size() == 1 && e[0].is_dir(); }
 bool real_dir(W w) { return folder(w) && !w.view().path().empty() && w.view().path()[0] == '/'; }
 
+bool one_file(W w) { if (!one(w) || in_trash(w)) return false; auto e = w.view().selected_entries(); return e.size() == 1 && !e[0].is_dir() && (e[0].kind == Kind::File || e[0].kind == Kind::Link); }
+bool program(W w) { return one_file(w) && (w.view().selected_entries()[0].mode & 0111); }
+bool repo(W w) { return git_installed() && git_here(w); }
+bool repo_sel(W w) {                         // not for a repository that is itself what is selected
+  if (!real_sel(w) || !repo(w)) return false;
+  const std::string r = git_here(w).root, p = w.view().selected_paths()[0];
+  return p.size() > r.size() && p.rfind(r, 0) == 0 && (r == "/" || p[r.size()] == '/');
+}
+bool clonable(W w) { return real_dir(w) && git_installed(); }
+
 // ---------- helpers ----------
 std::string home_of(W w) { return real_dir(w) ? w.view().path() : home_dir(); }
 Done fail(W w, std::string what) {
@@ -105,6 +115,9 @@ std::vector<Action> build() {
   add("open_tab", "Open in new tab", "Ctrl+Enter", F, sel, [](W w, S) { open_dirs(w, false); });
   add("open_window", "Open in new window", "Shift+Enter", F, sel, [](W w, S) { open_dirs(w, true); });
   add("open_with", "Open with...", "Ctrl+Shift+Enter", F, real_sel, [](W w, S) { dlg_open_with(w.view().selected_paths()); });
+  add("execute", "Execute", "Ctrl+Shift+E", F, program, [](W w, S) { execute(w, w.view().selected_paths()[0]); });
+  add("execute_with", "Execute with...", "Ctrl+Shift+R", F, one_file, [](W w, S s) { execute_with(w, w.view().selected_paths()[0], s); });
+  add("make_executable", "Make executable and run", "", F, [](W w) { return one_file(w) && !program(w); }, [](W w, S) { make_executable_and_run(w, w.view().selected_paths()[0]); });
   add("show_in_folder", "Show in its folder", "Ctrl+Alt+O", F, [](W w) { return one(w) && (w.view().source() == Src::Search || w.view().source() == Src::Recent); },
       [](W w, S) { auto p = w.view().selected_paths(); if (p.size() == 1) { w.view().go(parent(p[0])); w.view().select_paths(p); } });
   add("new_folder", "New folder...", "Ctrl+Shift+N", F, real_dir, [](W w, S s) { make(w, true, s); });
@@ -202,10 +215,26 @@ std::vector<Action> build() {
   add("close_window", "Close window", "Ctrl+Shift+W", N, any, [](W w, S) { mw_request_close(w); });
   add("quit", "Quit", "Ctrl+Q", N, any, [](W, S) { mw_quit_all(); });
 
+  const char* R = "Git";           // menus in this category leave out the first word
+  add("git_status", "Git status and commit...", "Ctrl+G", R, repo, [](W w, S) { dlg_git_status(git_here(w)); });
+  add("git_checkout", "Git checkout...", "Ctrl+B", R, repo, [](W w, S) { dlg_git_checkout(git_here(w)); });
+  add("git_log", "Git history...", "", R, repo, [](W w, S) { auto p = w.view().selected_paths(); dlg_git_log(git_here(w), p.size() == 1 && repo_sel(w) ? p[0] : ""); });
+  add("git_diff", "Git changes...", "", R, repo, [](W w, S) { dlg_git_diff(git_here(w), repo_sel(w) ? w.view().selected_paths() : std::vector<std::string>{}); });
+  add("git_stage", "Git stage", "", R, repo_sel, [](W w, S) { git_stage(git_here(w), w.view().selected_paths(), true); });
+  add("git_unstage", "Git unstage", "", R, repo_sel, [](W w, S) { git_stage(git_here(w), w.view().selected_paths(), false); });
+  add("git_fetch", "Git fetch", "", R, repo, [](W w, S) { git_do(git_here(w).root, {"fetch", "--all", "--prune", "--progress"}, "Fetching", "Fetched"); });
+  add("git_pull", "Git pull", "", R, repo, [](W w, S) { git_do(git_here(w).root, {"pull", "--ff-only", "--progress"}, "Pulling", "Pulled: up to date"); });
+  add("git_push", "Git push", "", R, repo, [](W w, S) { git_push(git_here(w)); });
+  add("git_stash", "Git stash changes", "", R, repo, [](W w, S) { git_do(git_here(w).root, {"stash", "push", "--include-untracked"}, "Stashing", "Changes put aside; bring them back with Git > Restore stash"); });
+  add("git_unstash", "Git restore stash", "", R, repo, [](W w, S) { git_do(git_here(w).root, {"stash", "pop"}, "Restoring", "Stashed changes are back"); });
+  add("git_clone", "Git clone...", "", R, clonable, [](W w, S) { dlg_git_clone(w, w.view().path()); });
+  add("git_init", "Git create repository here", "", R, [](W w) { return clonable(w) && !git_head_wait(w.view().path(), 30); }, [](W w, S) { git_do(w.view().path(), {"init"}, "Creating", "Repository created"); });
+
   const char* T = "Tools";
   add("palette", "Command palette", "Ctrl+Shift+P, >", T, any, [](W w, S) { w.focus_command(">"); });
   add("terminal", "Open terminal here", "F4", T, real_dir, [](W w, S) { open_terminal(w.view().path(), fail(w, "Terminal")); });
   add("operations", "File operations", "Ctrl+Shift+O", T, any, [](W, S) { dlg_operations(); });
+  add("run_commands", "Run commands...", "", T, any, [](W, S) { dlg_run_commands(); });
   add("shortcuts", "Keyboard shortcuts", "F1", T, any, [](W, S) { dlg_shortcuts(); });
   add("menu", "Menu", "F10", T, any, [](W w, S) { popup_main_menu(w, 8, theme.row_h * 2); });
   add("context_menu", "Context menu", "Menu, Shift+F10", T, any, [](W w, S) { popup_context_menu(w, sel(w)); });
@@ -253,7 +282,7 @@ bool key_matches(const Key& k, int ev, int st) {
 // Safe while a text field, the sidebar or the preview has the focus: none of these act on files.
 bool window_level(const char* id) {
   static const char* ok[] = {"focus_path", "search", "search_content", "palette", "new_window", "new_tab", "close_tab", "reopen_tab", "next_tab", "prev_tab", "other_pane", "focus_sidebar",
-    "close_window", "quit", "operations", "shortcuts", "menu", "sidebar", "preview", "split", "zoom_in", "zoom_out", "zoom_reset", "theme", "font", "toggle_light", "reload", "back", "forward", "up", "home", "terminal", "view_list", "view_compact", "view_thumbs"};
+    "close_window", "quit", "operations", "shortcuts", "run_commands", "git_status", "git_checkout", "menu", "sidebar", "preview", "split", "zoom_in", "zoom_out", "zoom_reset", "theme", "font", "toggle_light", "reload", "back", "forward", "up", "home", "terminal", "view_list", "view_compact", "view_thumbs"};
   for (auto* s : ok) if (!strcmp(s, id)) return true;
   return false;
 }
@@ -261,18 +290,16 @@ bool window_level(const char* id) {
 // ---------- menus ----------
 class Menu {
 public:
-  void add(W w, const char* id, const char* label = nullptr) {
+  void add(W w, const char* id, const char* label = nullptr, const std::string& arg = "") {
     const Action* a = find_action(id); if (!a) return;
-    std::string un = !strcmp(id, "undo") && can_undo() ? "Undo " + undo_label() : !strcmp(id, "redo") && can_redo() ? "Redo " + redo_label() : "";
-    for (size_t i = 0; i < un.size(); ++i) {   // FLTK label escapes
-      const char c = un[i];
-      if (c == '&' || c == '@') { un.insert(i, 1, c); ++i; }
-    }
-    if (!un.empty()) { texts_.push_back(un); label = texts_.back().c_str(); }
-    Fl_Menu_Item it = base(label ? label : a->label);
-    it.user_data_ = const_cast<Action*>(a);
+    std::string own = label ? label : a->label;
+    if (!strcmp(id, "undo") && can_undo()) own = "Undo " + undo_label();
+    if (!strcmp(id, "redo") && can_redo()) own = "Redo " + redo_label();
+    if (!label && own.rfind("Git ", 0) == 0) { own.erase(0, 4); own[0] = (char)toupper((unsigned char)own[0]); }
+    Fl_Menu_Item it = base(text(own));
+    picks_.push_back({a, arg}); it.user_data_ = &picks_.back();
     if (a->enabled && !a->enabled(w)) it.flags |= FL_MENU_INACTIVE;
-    for (auto& k : keys()) if (k.action == a) { it.shortcut_ = k.state | k.key; break; }
+    if (arg.empty()) for (auto& k : keys()) if (k.action == a) { it.shortcut_ = k.state | k.key; break; }
     if (!strcmp(id, "hidden")) it.flags |= FL_MENU_TOGGLE | (w.view().show_hidden() ? FL_MENU_VALUE : 0);
     if (!strcmp(id, "dirs_first")) it.flags |= FL_MENU_TOGGLE | (w.view().sort().dirs_first ? FL_MENU_VALUE : 0);
     auto radio = [&](const char* i, bool on) { if (!strcmp(id, i)) it.flags |= FL_MENU_RADIO | (on ? FL_MENU_VALUE : 0); };
@@ -282,7 +309,11 @@ public:
     items_.push_back(it);
   }
   void add_all(W w, std::initializer_list<const char*> ids) { for (auto* i : ids) i ? add(w, i) : line(); }
-  void line() { if (!items_.empty() && items_.back().text) items_.back().flags |= FL_MENU_DIVIDER; }
+  void title(const std::string& t) { Fl_Menu_Item it = base(text(t)); it.flags = FL_MENU_INACTIVE | FL_MENU_DIVIDER; items_.push_back(it); }
+  void line() {                              // after a submenu the line belongs to the item that opens it
+    size_t i = items_.size(); int depth = 0;
+    while (i-- > 0) { if (!items_[i].text) ++depth; else if ((items_[i].flags & FL_SUBMENU) && --depth < 0) return; if (!depth) { items_[i].flags |= FL_MENU_DIVIDER; return; } }
+  }
   void sub(const char* l) { Fl_Menu_Item it = base(l); it.flags = FL_SUBMENU; items_.push_back(it); }
   void end_sub() { items_.push_back(Fl_Menu_Item{}); }
   void run(W w, int x, int y) {
@@ -290,12 +321,39 @@ public:
     auto ref = weak_ref(&w);
     const Fl_Menu_Item* r = items_.data()->popup(x, y, nullptr, nullptr, menu_look());
     MainWindow* m = ref();                   // the window may have gone while the menu was open
-    if (r && m && r->user_data_) run_action(*m, static_cast<const Action*>(r->user_data_)->id);
+    if (r && m && r->user_data_) { auto* p = static_cast<const Pick*>(r->user_data_); run_action(*m, p->action->id, p->arg); }
   }
 private:
+  struct Pick { const Action* action; std::string arg; };
+  const char* text(std::string s) {          // kept for the life of the menu, with FLTK's label escapes
+    for (size_t i = 0; i < s.size(); ++i) if (s[i] == '&' || s[i] == '@') { s.insert(i, 1, s[i]); ++i; } else if ((unsigned char)s[i] < 32) s[i] = ' ';
+    texts_.push_back(std::move(s)); return texts_.back().c_str();
+  }
   static Fl_Menu_Item base(const char* l) { Fl_Menu_Item it{}; it.text = l; it.labelfont_ = theme.font; it.labelsize_ = theme.size; it.labelcolor_ = theme.menu_fg; return it; }
-  std::vector<Fl_Menu_Item> items_; std::deque<std::string> texts_;
+  std::vector<Fl_Menu_Item> items_; std::deque<std::string> texts_; std::deque<Pick> picks_;
 };
+
+// A long command says most at its end and start.
+std::string shorten(std::string s) { s = to_utf8_display(s); if (s.size() > 60) { size_t b = s.size() - 40; while (b < s.size() && ((unsigned char)s[b] & 0xC0) == 0x80) ++b; s = ".." + s.substr(b); } return s; }
+void add_run(Menu& m, W w) {                 // Execute only for what can run; Execute with for anything that looks like a program
+  if (!one_file(w)) return;
+  RunInfo i = run_info_wait(w.view().selected_paths()[0], 60);
+  if (!i.known) { if (program(w)) m.add_all(w, {"execute", "execute_with"}); return; }
+  if (i.can_execute) m.add(w, "execute");
+  if (!i.offer) return;
+  if (i.commands.empty() && !i.needs_x) { m.add(w, "execute_with"); return; }
+  m.sub("Execute with");
+  if (i.needs_x) { m.add(w, "make_executable"); m.line(); }
+  for (size_t k = 0; k < i.commands.size() && k < 6; ++k) m.add(w, "execute_with", shorten(i.commands[k]).c_str(), i.commands[k]);
+  m.line(); m.add(w, "execute_with", "Other..."); m.add(w, "run_commands"); m.end_sub();
+}
+void add_git(Menu& m, W w, bool on_item) {
+  GitHead g = git_here(w);
+  if (!g) { m.add_all(w, {"git_clone", "git_init"}); return; }
+  m.title(shorten(basename_of(g.root)) + ": " + shorten(g.branch));
+  if (on_item && repo_sel(w)) m.add_all(w, {"git_stage", "git_unstage", "git_diff", "git_log", nullptr, "git_status", "git_checkout", nullptr, "git_pull", "git_push"});
+  else m.add_all(w, {"git_status", "git_checkout", "git_diff", "git_log", nullptr, "git_fetch", "git_pull", "git_push", nullptr, "git_stash", "git_unstash", nullptr, "git_clone"});
+}
 }  // namespace
 
 const std::vector<Action>& actions() { static const auto* v = new std::vector<Action>(build()); return *v; }
@@ -328,6 +386,7 @@ void popup_context_menu(MainWindow& w, bool on_item) {
     m.add_all(w, {"empty_trash", nullptr, "select_all"});
   } else if (on_item) {
     m.add_all(w, {"open", "open_with"});
+    add_run(m, w);
     bool dir = one_dir(w);
     if (dir) m.add_all(w, {"open_tab", "open_window"});
     if (src != Src::Folder) m.add(w, "show_in_folder");
@@ -341,6 +400,7 @@ void popup_context_menu(MainWindow& w, bool on_item) {
     if (src == Src::Folder) m.add_all(w, {"duplicate", "link"});
     m.line();
     if (archives(w)) m.add_all(w, {"extract_here", "extract_to"});
+    if (repo(w)) { m.sub("Git"); add_git(m, w, true); m.end_sub(); m.line(); }
     m.add_all(w, {"compress", nullptr, "trash", "delete", nullptr, "properties"});
   } else {
     if (src == Src::Folder) m.add_all(w, {"new_folder", "new_file", nullptr, "paste", nullptr});
@@ -348,11 +408,13 @@ void popup_context_menu(MainWindow& w, bool on_item) {
     m.sub("Sort"); m.add_all(w, {"sort_name", "sort_size", "sort_type", "sort_modified", nullptr, "dirs_first"}); m.end_sub();
     m.sub("View as"); m.add_all(w, {"view_list", "view_compact", "view_thumbs"}); m.end_sub();
     m.line();
+    if (src == Src::Folder && git_installed()) { m.sub("Git"); add_git(m, w, false); m.end_sub(); }
     if (src == Src::Folder) m.add_all(w, {"terminal", "bookmark", nullptr, "properties"});
   }
   m.run(w, Fl::event_x(), Fl::event_y());
 }
 
+void popup_git_menu(MainWindow& w, int x, int y) { Menu m; add_git(m, w, false); m.run(w, x, y); }
 void popup_main_menu(MainWindow& w, int x, int y) {
   Menu m; const char* cat = nullptr;
   for (auto& a : actions()) {

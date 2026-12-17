@@ -199,28 +199,4 @@ void set_default_app(const std::string& path, const std::string& id, Done done) 
   });
 }
 
-void open_terminal(const std::string& dir, Done done) {
-  rd::Cb<std::string> cb(std::move(done));
-  rd::submit(rd::Lane::Quick, dir, [dir, cb] {
-    std::vector<std::string> tries;
-    if (const char* t = getenv("TERMINAL"); t && *t) tries.push_back(t);
-    for (auto t : {"cosmic-term", "x-terminal-emulator", "xdg-terminal-exec"}) tries.push_back(t);
-    std::string err = "No terminal emulator found";
-    for (auto& t : tries) {
-      char** argv = nullptr;
-      if (!g_shell_parse_argv(t.c_str(), nullptr, &argv, nullptr)) continue;  // splits only; nothing is expanded
-      std::string prog = take(g_find_program_in_path(argv[0]));
-      bool ok = false;
-      if (!prog.empty()) {
-        GError* e = nullptr;
-        auto flags = GSpawnFlags(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL);
-        ok = g_spawn_async(dir.c_str(), argv, nullptr, flags, detach, nullptr, nullptr, &e);
-        if (!ok) err = take(e);
-      }
-      g_strfreev(argv);
-      if (ok) return cb.once(nullptr, "");
-    }
-    cb.once(nullptr, err);
-  });
-}
 }  // namespace tk

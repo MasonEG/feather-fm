@@ -110,6 +110,7 @@ int main(int argc, char** argv) {
   Fl::add_check(drain);
   theme_init();
   dialogs_install_op_hooks();
+  run_load();
   Sidebar::start();
   if (!own) ipc_listen(open_requests);
   open_requests(req);

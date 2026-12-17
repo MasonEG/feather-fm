@@ -66,6 +66,34 @@ F1 lists every shortcut. The main ones:
 | F9, Ctrl+P | sidebar, preview |
 | Ctrl+1 / 2 / 3, Ctrl + / - / 0 | list, compact, thumbnails; zoom |
 | F4, Ctrl+Shift+O | terminal here, file operations |
+| Ctrl+G, Ctrl+B | Git status and commit, Git checkout |
+| Ctrl+Shift+E, Ctrl+Shift+R | execute, execute with |
+
+## Git
+
+Inside a repository the button beside Menu shows the branch and opens the Git menu; the same commands are under Git when you right-click.
+
+- **Status and commit**: changed files with their differences. Tick files to stage them, write a message, commit, pull and push.
+- **Checkout**: type to find a branch, name a new one, or enter a tag or commit. Remote branches are tracked automatically.
+- **Clone**: takes any address Git does, a pasted `git clone ...` line, or `owner/name` for GitHub.
+- Also history (of a file too), changes, fetch, pull, push, stage, unstage, stash and creating a repository.
+
+Nothing is forced or discarded: a checkout that would overwrite your changes is refused, and pull only fast-forwards. Your own Git
+settings, credential helpers and SSH agent are used. When Git has to ask for a password, a button runs the same command in a terminal.
+Looking at a folder only reads its `.git` files; the `git` program starts when you choose a command.
+
+## Running files
+
+Opening a file never runs it. Right-click for:
+
+- **Execute**, for files marked executable: programs, scripts with a working `#!` line, and types that have a command under
+  Menu > Tools > Run commands...
+- **Execute with**, for those and for scripts that are not executable or whose interpreter is missing. It lists the programs that fit,
+  including a Python `.venv` in the folder or above it, and Other... takes any command. Programs and scripts with a working `#!` line
+  can also be made executable from here.
+
+Files run in their own folder, in a terminal window that stays open until you press Enter. AppImages start without one.
+Run commands... maps file types to commands, such as `py pyw` to `python3`; put `%f` where the file should go if it is not last.
 
 ## Settings
 
@@ -78,6 +106,8 @@ Fonts and their size are easiest to choose in Menu > View > Font... (Ctrl+Shift+
 | --- | --- |
 | `font_size` | 9 to 24, default 12; also Ctrl + / - / 0 |
 | `ui_font` | font of lists, menus and dialogs, such as `ui_font=Inter` |
+| `terminal` | terminal for Execute and F4, such as `foot`; give an unfamiliar one its option too: `myterm -e` |
+| `run_commands` | set by Run commands... |
 | `font` | monospace font, for file previews and all text in monospace themes such as Bloomberg |
 
 ## Copying and dragging files between apps
@@ -88,14 +118,14 @@ On X11 other apps receive copied or dragged files as text only.
 
 ## Architecture
 
-- `src/core`: no FLTK. Listing, search, places, openers, file operations, undo, trash and archives.
+- `src/core`: no FLTK. Listing, search, places, openers, running files, Git, file operations, undo, trash and archives.
   `core.h` is the whole interface. Work runs on threads and results return through `tk::post`.
 - `src/ui`: one UI thread. `ui.h` is the interface between its parts.
   - `main.cpp` queues posted callbacks and parses arguments; `ipc.cpp` hands arguments to a running instance.
   - `mainwindow.cpp` owns tabs, panes and layout. The sidebar, preview and second pane exist only while visible.
   - `actions.cpp` is one table that drives menus, keys and the command bar.
   - `fileview.cpp` draws a location. Only visible rows cost anything to draw.
-  - `dialogs.cpp` holds every dialog and the operation hooks.
+  - `dialogs.cpp` holds most dialogs and the operation hooks; `git.cpp` and `run.cpp` hold those for Git and running files.
 
 Callbacks that outlive a widget go through `weak_ref` or an alive token, and widgets are freed with
 `Fl::delete_widget`, so closing a window from its own handlers is safe.

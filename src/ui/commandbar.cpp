@@ -32,6 +32,17 @@ CommandBar::~CommandBar() {
 static int cw() { return std::max(5, str_w("0")); }
 int CommandBar::nav_w() const { fl_font(theme.font, theme.size); return cw() * 9; }
 int CommandBar::menu_w() const { fl_font(theme.font, theme.size); return cw() * 6; }
+// "GIT", followed by the branch inside a repository. Left out when there is no room or no git.
+std::string CommandBar::git_text() const {
+  std::string b = to_utf8_display(git_.branch);
+  if (b.size() > 24) { b.resize(22); while (!b.empty() && ((unsigned char)b.back() & 0xC0) == 0x80) b.pop_back(); b += ".."; }
+  return git_ ? cap("GIT ") + b : cap("GIT");
+}
+int CommandBar::git_w() const { fl_font(theme.font, theme.size); return git_installed() && w() > 60 * cw() ? str_w(git_text()) + 2 * cw() : 0; }
+void CommandBar::set_git(const GitHead& g) {
+  if (g.root == git_.root && g.branch == git_.branch) return;
+  git_ = g; resize(x(), y(), w(), h()); redraw();
+}
 int CommandBar::label_w() const { fl_font(theme.font, theme.size); return cw() * 8; }
 static const char* mode_name(CommandBar::Mode m, bool content) {
   switch (m) {
@@ -45,7 +56,7 @@ static const char* mode_name(CommandBar::Mode m, bool content) {
 void CommandBar::resize(int X, int Y, int W, int H) {
   Fl_Widget::resize(X, Y, W, H);
   int l = nav_w() + label_w();
-  in_->resize(X + l, Y + 1, std::max(20, W - l - menu_w()), H - 2);
+  in_->resize(X + l, Y + 1, std::max(20, W - l - menu_w() - git_w()), H - 2);
   if (popup()) place_popup();
 }
 void CommandBar::place_popup() {
@@ -71,6 +82,11 @@ void CommandBar::draw() {
   int mx = x() + w() - menu_w();
   if (theme.radius) fill_box(mx, y() + 2, menu_w() - 3, h() - 5, theme.button);
   draw_str(cap("MENU"), mx, y(), menu_w() - (theme.radius ? 3 : 0), h(), theme.button_fg, Al::Center);
+  if (int gw = git_w()) {
+    mx -= gw;
+    if (theme.radius) fill_box(mx, y() + 2, gw - 3, h() - 5, theme.button);
+    draw_str(git_text(), mx, y(), gw - (theme.radius ? 3 : 0), h(), git_ ? theme.button_fg : theme.dim, Al::Center);
+  }
   segs_.clear();
   if (editing_) {
     int lx = x() + nav_w();
@@ -113,6 +129,7 @@ int CommandBar::handle(int e) {
   if (e == FL_PUSH) {
     int mx = Fl::event_x(), c = cw(); fl_font(theme.font, theme.size);
     if (mx >= x() + w() - menu_w()) { popup_main_menu(win_, x() + w() - menu_w(), y() + h()); return 1; }
+    if (int gx = x() + w() - menu_w() - git_w(); mx >= gx) { popup_git_menu(win_, gx, y() + h()); return 1; }
     if (mx < x() + nav_w()) {
       int b = (mx - x()) / (3 * c);
       run_action(win_, b == 0 ? "back" : b == 1 ? "forward" : "up"); return 1;

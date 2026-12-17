@@ -114,6 +114,24 @@ void dlg_compress(const std::vector<std::string>& paths, const std::string& dir)
 void dlg_themes(); void dlg_fonts(); void dlg_connect(MainWindow&); void dlg_shortcuts(); void dlg_operations();
 bool dlg_confirm(const std::string& title, const std::string& msg, const std::string& ok, bool danger); // modal, default = Cancel
 bool dlg_text(const std::string& title, const std::string& label, std::string& value);                 // modal
+
+// ---------- run.cpp ----------
+void run_load();                                                         // reads the commands and terminal from the config
+void execute(MainWindow&, const std::string& path);                      // asks for a program when the file cannot run by itself
+void execute_with(MainWindow&, const std::string& path, const std::string& command);  // in a terminal; "" opens the dialog
+void make_executable_and_run(MainWindow&, const std::string& path);
+void dlg_run_commands();
+
+// ---------- git.cpp ----------
+bool git_installed();
+GitHead git_here(MainWindow&);                                           // repository of the folder on screen, or of the one selected folder in it
+void dlg_git_status(const GitHead&); void dlg_git_checkout(const GitHead&); void dlg_git_clone(MainWindow&, const std::string& dir);
+void dlg_git_log(const GitHead&, const std::string& path); void dlg_git_diff(const GitHead&, const std::vector<std::string>& paths);
+// Runs git in the background: shows "doing" while it works, then "done" or a window with what went wrong.
+void git_do(const std::string& dir, std::vector<std::string> args, const std::string& doing, const std::string& done, Fn after = {});
+void git_push(const GitHead&); void git_stage(const GitHead&, const std::vector<std::string>& paths, bool stage);
+size_t git_clones();                                                     // still running
+
 void dialogs_install_op_hooks();                                        // conflict prompt + progress
 
 // ---------- preview.cpp ----------
