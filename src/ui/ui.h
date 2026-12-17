@@ -22,7 +22,7 @@ struct Theme {
 extern Theme theme;
 void theme_init();
 struct ThemeInfo { std::string id, name; bool light = false, user = false; };
-std::vector<ThemeInfo> theme_list();                              // built-in themes, then ~/.config/feather-fs/themes/*.theme
+std::vector<ThemeInfo> theme_list();                              // built-in themes, then ~/.config/feather-fm/themes/*.theme
 std::string theme_current();
 bool theme_set(const std::string& id, std::string* err = nullptr);  // applies to every window and remembers it for its light/dark side
 bool theme_preview(const std::string& id);                        // applies without remembering
@@ -39,7 +39,7 @@ Fl_Boxtype field_box(); Fl_Boxtype thumb_box();
 const ::Fl_Menu_* menu_look();                                // pass to Fl_Menu_Item::popup for themed menus
 void theme_zoom(int delta);   // font size 9..24, redraws all windows
 
-// ---------- config.cpp: ~/.config/feather-fs/config (key=value) ----------
+// ---------- config.cpp: ~/.config/feather-fm/config (key=value) ----------
 std::string cfg(const std::string& key, const std::string& def); void cfg_set(const std::string& key, const std::string& value); // saves debounced
 
 // ---------- actions.cpp ----------
@@ -120,7 +120,7 @@ bool clip_has_files(); void clip_paste_into(const std::string& dir); bool clip_i
 void drop_uris(const std::string& text, const std::string& dir, bool move);
 bool own_drag(const std::string& text);                        // false when the dropped text came from another program
 
-// ---------- ipc.cpp: $XDG_RUNTIME_DIR/feather-fs.sock ----------
+// ---------- ipc.cpp: $XDG_RUNTIME_DIR/feather-fm.sock ----------
 bool ipc_forward(const std::vector<std::string>& args);                  // true if a running instance took it
 void ipc_listen(std::function<void(std::vector<std::string>)> on_args);
 }

@@ -1,0 +1,59 @@
+name: build
+on:
+  push: { branches: [main], tags: ['v*'] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-22.04          # an older glibc, so the packages also run on newer systems
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build rpm xvfb xauth fonts-dejavu-core desktop-file-utils \
+            libglib2.0-dev libarchive-dev libwayland-dev wayland-protocols libxkbcommon-dev libdbus-1-dev libcairo2-dev \
+            libpango1.0-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev
+      - run: tools/setup.sh
+      - run: tools/package.sh
+      - run: desktop-file-validate data/feather-fm.desktop
+      - name: Core tests
+        run: ctest --test-dir build-package --output-on-failure
+      - name: Interface tests
+        run: sh tests/ui/build.sh build-package && xvfb-run -a build-package/shots/shots --test
+      - uses: actions/upload-artifact@v4
+        with: { name: packages, path: dist/, if-no-files-found: error }
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: 'debian:12', setup: 'apt-get update && apt-get install -y xvfb xauth ./dist/*.deb' }
+          - { image: 'ubuntu:24.04', setup: 'apt-get update && apt-get install -y xvfb xauth ./dist/*.deb' }
+          - { image: 'fedora:latest', setup: 'dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth which dejavu-sans-fonts ./dist/*.rpm' }
+          - { image: 'opensuse/tumbleweed', setup: 'zypper -n install xorg-x11-server-Xvfb xauth which dejavu-fonts && zypper -n --no-gpg-checks install ./dist/*.rpm' }
+          - { image: 'archlinux:latest', setup: 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth which ttf-dejavu glib2 libarchive pango cairo libxinerama libxcursor libxfixes wayland libxkbcommon dbus && mkdir /t && tar -C /t --strip-components=1 -xzf dist/*.tar.gz && /t/install.sh /usr' }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - name: Tools needed to unpack artifacts
+        run: if command -v zypper; then zypper -n install tar gzip; fi
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: dist }
+      - run: ${{ matrix.setup }}
+      - name: Start it and check it keeps running
+        run: |
+          feather-fm --version
+          rc=0; timeout 8 xvfb-run -a feather-fm --new-process /usr || rc=$?
+          test "$rc" = 124
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: install
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: dist }
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Feather FM $GITHUB_REF_NAME" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

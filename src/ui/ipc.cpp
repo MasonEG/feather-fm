@@ -27,14 +27,14 @@ std::string dir() {                         // only a private runtime directory 
 }
 bool address(sockaddr_un& a) {
   std::string p = dir(); if (p.empty()) return false;
-  p += "/feather-fs.sock"; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX;
+  p += "/feather-fm.sock"; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX;
   if (p.size() >= sizeof a.sun_path) return false;
   memcpy(a.sun_path, p.c_str(), p.size() + 1); return true;
 }
 bool take_lock() {
   if (g_lock >= 0) return true;
   std::string d = dir(); if (d.empty()) return false;
-  int fd = open((d + "/feather-fs.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+  int fd = open((d + "/feather-fm.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
   if (fd < 0) return false;
   if (flock(fd, LOCK_EX | LOCK_NB)) { close(fd); return false; }
   g_lock = fd; return true;

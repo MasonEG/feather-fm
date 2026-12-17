@@ -48,7 +48,7 @@ static void put(const std::string& p, const std::string& s = "") { std::ofstream
   return s.str();
 }
 static std::string setup() {
-  char t[] = "/tmp/feather-fs-test-XXXXXX";
+  char t[] = "/tmp/feather-fm-test-XXXXXX";
   if (!mkdtemp(t)) std::exit(2);
   std::string d = t;
   for (auto s : {"/home", "/config", "/data", "/sys", "/w"}) fs::create_directory(d + s);

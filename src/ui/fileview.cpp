@@ -439,7 +439,7 @@ struct FileView::Impl {
   }
   static void warm_names(const std::vector<Entry>& es) { for (const Entry& e : es) { owner_name(e.uid); group_name(e.gid); } }   // off the UI thread
   void finish_loading() { loading = st.loading = false; Fl::remove_timeout(tick_slow, this); }
-  void open_parent_if_file() {                                   // "feather-fs /some/file" shows the file in its folder
+  void open_parent_if_file() {                                   // "feather-fm /some/file" shows the file in its folder
     const std::string p = path;
     auto go_there = guard([this, p](bool file) { if (file) { v->go(tk::parent(p), false); v->select_paths({p}); } });
     io_task([=] { struct stat s{}; const bool file = !stat(p.c_str(), &s) && !S_ISDIR(s.st_mode); post([=] { go_there(file); }); });

@@ -53,12 +53,12 @@ static S get(const S& p) { std::ifstream f(p, std::ios::binary); if (!f) return 
 static bool there(const S& p) { struct stat st; return lstat(p.c_str(), &st) == 0; }
 static struct stat ls(const S& p) { struct stat st{}; lstat(p.c_str(), &st); return st; }
 static size_t count(const S& d) { size_t n = 0; std::error_code e; for (auto& x : fs::directory_iterator(d, e)) { (void)x; n++; } return n; }
-static bool no_temp(const S& d) { for (auto& x : fs::recursive_directory_iterator(d)) if (x.path().filename().string().rfind(".feather-fs-", 0) == 0) return false; return true; }
+static bool no_temp(const S& d) { for (auto& x : fs::recursive_directory_iterator(d)) if (x.path().filename().string().rfind(".feather-fm-", 0) == 0) return false; return true; }
 static S dir(const S& n) { S p = T + "/" + n; fs::create_directories(p); return p; }
 static S trash_dir() { return T + "/data/Trash"; }
 
 static void harness_init() {
-  const char* base = getenv("TMPDIR"); S t = S(base && *base ? base : "/tmp") + "/feather-fs-test-XXXXXX";
+  const char* base = getenv("TMPDIR"); S t = S(base && *base ? base : "/tmp") + "/feather-fm-test-XXXXXX";
   if (!mkdtemp(t.data())) { perror("mkdtemp"); _exit(2); }
   char* rp = realpath(t.c_str(), nullptr); T = rp; free(rp);
   fs::create_directories(T + "/home"); fs::create_directories(T + "/data");
@@ -80,7 +80,7 @@ static int harness_end(const char* name) {
   opsi::Fd d(::open(T.c_str(), O_RDONLY | O_DIRECTORY));
   std::error_code e; 
   for (auto& x : fs::recursive_directory_iterator(T, fs::directory_options::skip_permission_denied, e)) if (x.is_directory() && !x.is_symlink()) chmod(x.path().c_str(), 0700);
-  if (T.find("/feather-fs-test-") != S::npos) fs::remove_all(T, e);
+  if (T.find("/feather-fm-test-") != S::npos) fs::remove_all(T, e);
   fprintf(stderr, "%s: %s\n", name, fails ? "FAILED" : "ok");
   return fails ? 1 : 0;
 }
@@ -171,7 +171,7 @@ static void t_move() {
   auto s = run([&](OpDone d) { op_move({T + "/home"}, b, d); }); CHECK(s.state == OpState::Failed); CHECK(there(T + "/home"));
 }
 static void t_cross() {                                    // /dev/shm is another filesystem, without a usable trash
-  S o = "/dev/shm/feather-fs-test-XXXXXX";
+  S o = "/dev/shm/feather-fm-test-XXXXXX";
   if (!mkdtemp(o.data())) { fprintf(stderr, "no /dev/shm, cross device tests skipped\n"); return; }
   if (ls(o).st_dev == ls(T).st_dev) { rmdir(o.c_str()); fprintf(stderr, "cross device tests skipped\n"); return; }
   S a = dir("cross/a"); S data = big(2000000); put(a + "/d/f", data); put(a + "/d/s/g", "g"); fs::create_symlink("f", a + "/d/l"); chmod((a + "/d/s").c_str(), 0750);
@@ -197,7 +197,7 @@ static void t_cancel() {
   auto r = std::make_shared<R>();
   r->id = op_copy({a + "/d"}, b, [r](const OpStatus& s) { r->st = s; r->done = true; });
   pump([&] { return asked > 0; });
-  for (bool partial = false; !partial && !ops_active().empty();) { std::error_code e; for (auto& x : fs::directory_iterator(b, e)) partial |= x.path().filename().string().rfind(".feather-fs-", 0) == 0 && count(x.path()) > 5; }
+  for (bool partial = false; !partial && !ops_active().empty();) { std::error_code e; for (auto& x : fs::directory_iterator(b, e)) partial |= x.path().filename().string().rfind(".feather-fm-", 0) == 0 && count(x.path()) > 5; }
   op_cancel(r->id); CHECK(pump([&] { return r->done; }));
   if (r->st.state != OpState::Cancelled) fprintf(stderr, "note: copy finished before the cancel\n"); else { CHECK(get(b + "/d/one") == "old"); CHECK(count(b + "/d") == 1); }
   CHECK(no_temp(b)); CHECK(count(b) == 1);

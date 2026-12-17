@@ -303,7 +303,7 @@ void Impl::refresh() {
   FileView& v = w->view();
   Tab& t = pane().tabs[(size_t)pane().cur];
   if (!t.filter.empty() && t.filter_path != v.path()) t.filter.clear();
-  std::string title = to_utf8_display(v.title()) + " - feather-fs";
+  std::string title = to_utf8_display(v.title()) + " - feather-fm";
   if (title != (w->label() ? w->label() : "")) w->copy_label(title.c_str());
   bar->set_location(v.path(), v.title(), v.source()); bar->redraw();
   for (auto& p : panes) if (p->strip->visible()) p->strip->redraw();
@@ -342,7 +342,7 @@ void Impl::save_layout() {
 static int cfg_int(const char* k, int def, int lo, int hi) { return std::clamp(atoi(cfg(k, std::to_string(def)).c_str()), lo, hi); }
 
 MainWindow::MainWindow(const std::string& path)
-    : Fl_Double_Window(cfg_int("win.w", 980, 320, 8000), cfg_int("win.h", 620, 200, 8000), "feather-fs"), d(std::make_unique<Impl>(this)) {
+    : Fl_Double_Window(cfg_int("win.w", 980, 320, 8000), cfg_int("win.h", 620, 200, 8000), "feather-fm"), d(std::make_unique<Impl>(this)) {
   end();
   Fl_Group* cur = Fl_Group::current(); Fl_Group::current(nullptr);
   box(FL_NO_BOX); color(theme.bg);

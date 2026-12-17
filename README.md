@@ -1,4 +1,4 @@
-# feather-fs
+# feather-fm
 
 A dense, low-memory file manager for Linux: tight rows, no icons, and switchable themes (Blender-style by default). See docs/theming.md.
 All windows share one process, so another window costs little. C++20, FLTK 1.4, GIO.
@@ -13,18 +13,33 @@ Needs CMake, Ninja, git, a C++20 compiler, and these packages (Debian, Ubuntu an
     tools/setup.sh                 # downloads FLTK 1.4.5 into third_party/ and applies patches/
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     ninja -C build
-    ./build/feather-fs ~/Documents
+    ./build/feather-fm ~/Documents
 
 The app runs natively on Wayland and falls back to X11. Without the cairo, pango and xft packages the build is X11 only.
 `-DFEATHER_WAYLAND=ON|OFF` chooses explicitly and `-DFEATHER_ASAN=ON` adds sanitizers.
 
 Five open windows use about 37 MB on Wayland. Much of that is the window pixels themselves.
 
-    feather-fs [folder, file or URI]...   folders open; a file opens its folder with the file selected
-    feather-fs --select PATH              select PATH in its parent folder, even when it is a folder
-    feather-fs --new-process              do not use or become the shared instance
+    feather-fm [folder, file or URI]...   folders open; a file opens its folder with the file selected
+    feather-fm --select PATH              select PATH in its parent folder, even when it is a folder
+    feather-fm --new-process              do not use or become the shared instance
 
-`data/feather-fs.desktop` is a launcher entry. Nothing installs it or changes your default file manager.
+## Install and package
+
+`tools/package.sh` writes packages to `dist/`:
+
+| File | For | Install |
+| --- | --- | --- |
+| `.deb` | Debian, Ubuntu, Pop!_OS, Mint | `sudo apt install ./dist/feather-fm_*.deb` |
+| `.rpm` (needs `rpmbuild`) | Fedora, openSUSE | `sudo dnf install ./dist/feather-fm-*.rpm` |
+| `.tar.gz` | anything else, or no root | unpack, then `./install.sh` (`--uninstall` removes it) |
+
+The program in the tarball also runs in place from `bin/`. It uses the system's GLib, cairo, Pango, libarchive,
+Wayland and X11 libraries, which desktop systems normally have. Packages need the glibc of the machine that built them or newer,
+so GitHub Actions builds them on Ubuntu 22.04 and tries them on Debian 12, Ubuntu 24.04, Fedora, openSUSE and Arch.
+Pushing a tag such as `v0.1.0` makes a GitHub release with them.
+
+Nothing here changes your default file manager. To do that: `xdg-mime default feather-fm.desktop inode/directory`
 
 ## Command bar
 
@@ -52,7 +67,7 @@ F1 lists every shortcut. The main ones:
 | Ctrl+1 / 2 / 3, Ctrl + / - / 0 | list, compact, thumbnails; zoom |
 | F4, Ctrl+Shift+O | terminal here, file operations |
 
-Settings are kept in `~/.config/feather-fs/config`.
+Settings are kept in `~/.config/feather-fm/config`.
 
 ## Copying and dragging files between apps
 

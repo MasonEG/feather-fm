@@ -67,7 +67,7 @@ void theme_parse(const std::string& text, ThemeDef& d, std::string& err) {
 
 static std::string themes_dir() {
   const char* x = getenv("XDG_CONFIG_HOME");
-  return (x && *x == '/' ? std::string(x) : home_dir() + "/.config") + "/feather-fs/themes";
+  return (x && *x == '/' ? std::string(x) : home_dir() + "/.config") + "/feather-fm/themes";
 }
 static bool read_small(const std::string& path, std::string& out, size_t max = 64 * 1024) {
   const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);

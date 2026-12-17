@@ -77,7 +77,7 @@ void load() {
   if (c.loaded) return;
   c.loaded = true;
   const char* x = getenv("XDG_CONFIG_HOME");
-  c.file = (x && *x == '/' ? std::string(x) : home_dir() + "/.config") + "/feather-fs/config";
+  c.file = (x && *x == '/' ? std::string(x) : home_dir() + "/.config") + "/feather-fm/config";
   const int fd = open(c.file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
   if (fd < 0) { c.writable = errno == ENOENT; return; }      // unreadable: never replace it with defaults
   std::string text; char buf[4096]; ssize_t n;

@@ -289,7 +289,7 @@ int rename_noreplace(int ofd, const std::string& o, int nfd, const std::string& 
 }
 std::string temp_name() {
   thread_local std::mt19937_64 r{(uint64_t(std::random_device{}()) << 32) ^ std::random_device{}()};
-  char b[48]; snprintf(b, sizeof b, ".feather-fs-%016llx.part", static_cast<unsigned long long>(r()));
+  char b[48]; snprintf(b, sizeof b, ".feather-fm-%016llx.part", static_cast<unsigned long long>(r()));
   return b;
 }
 std::string copy_name(const std::string& name, bool is_dir, int n, const char* word) {

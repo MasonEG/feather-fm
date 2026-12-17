@@ -170,7 +170,7 @@ void* worker(void* arg) {
     try {
       j.run();
     } catch (const std::exception& e) {
-      std::fprintf(stderr, "feather-fs: worker: %s\n", e.what());
+      std::fprintf(stderr, "feather-fm: worker: %s\n", e.what());
     }
     j.run = nullptr;
     l.lock();

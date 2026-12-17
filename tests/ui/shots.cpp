@@ -1,4 +1,4 @@
-// Offscreen screenshots and behaviour checks for feather-fs's UI. No window is ever mapped: show() is wrapped.
+// Offscreen screenshots and behaviour checks for feather-fm's UI. No window is ever mapped: show() is wrapped.
 //   shots [--size N] [--theme ID] [--only NAME] OUTDIR     write PNG files
 //   shots --test                              run UI checks
 // All files are invented and live in a temporary directory that is removed at the end.
@@ -143,7 +143,7 @@ static void theme_tests() {
   // the picker previews, and cancelling restores
   dlg_themes(); auto* d = static_cast<Dialog*>(last_dialog()); key(d, FL_Home); CHECK(theme_current() == "blender-dark"); key(d, FL_Escape); pump(50); CHECK(theme_current() == "bloomberg");
   // user themes: inheritance, bad lines reported but harmless
-  std::string td = root + "/config/feather-fs/themes"; mkdir((root + "/config/feather-fs").c_str(), 0700); mkdir(td.c_str(), 0700);
+  std::string td = root + "/config/feather-fm/themes"; mkdir((root + "/config/feather-fm").c_str(), 0700); mkdir(td.c_str(), 0700);
   std::ofstream(td + "/mine.theme") << "name=Mine\ninherit=salmon\nbg=#123\ntext=oops\n"; std::string err;
   CHECK(theme_set("user:mine", &err)); CHECK(err.find("line 4") != std::string::npos); Fl::get_color(theme.bg, r, g, b); CHECK(r == 0x11 && g == 0x22 && b == 0x33); CHECK(theme.light);
   CHECK(theme_list().size() == builtin_themes().size() + 1); CHECK(theme_list().back().user);

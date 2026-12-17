@@ -12,7 +12,7 @@
 
 using namespace tk; using namespace tk::ui;
 namespace {
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = FEATHER_VERSION;
 
 // ---------- poster ----------
 // Callbacks wait in our own unbounded queue. Fl::awake only wakes the loop, so its fixed-size ring can be
@@ -45,10 +45,10 @@ bool add_request(const std::string& arg, bool select, std::vector<std::string>& 
   if (arg.rfind("recent:", 0) == 0) { out.push_back("Lrecent:"); return true; }
   if (is_remote_uri(arg)) { out.push_back("U" + arg); return true; }
   std::string p = arg.rfind("file:", 0) == 0 ? uri_to_path(arg) : arg;
-  if (p.empty()) { fprintf(stderr, "feather-fs: bad location: %s\n", arg.c_str()); return false; }
+  if (p.empty()) { fprintf(stderr, "feather-fm: bad location: %s\n", arg.c_str()); return false; }
   char* c = g_canonicalize_filename(p.c_str(), nullptr); p = c; g_free(c);
   struct stat st;
-  if (stat(p.c_str(), &st) && lstat(p.c_str(), &st)) { fprintf(stderr, "feather-fs: %s: %s\n", p.c_str(), strerror(errno)); return false; }
+  if (stat(p.c_str(), &st) && lstat(p.c_str(), &st)) { fprintf(stderr, "feather-fm: %s: %s\n", p.c_str(), strerror(errno)); return false; }
   out.push_back((S_ISDIR(st.st_mode) && !select ? "D" : "S") + p);
   return true;
 }
@@ -71,9 +71,9 @@ void open_requests(const std::vector<std::string>& r) {
   if (!w) MainWindow::open(home_dir());
 }
 void usage() {
-  puts("Usage: feather-fs [options] [folder, file or URI]...\n"
+  puts("Usage: feather-fm [options] [folder, file or URI]...\n"
        "A folder opens in a window; a file opens its folder with the file selected.\n"
-       "More than one location opens as tabs. A running feather-fs opens the window itself.\n\n"
+       "More than one location opens as tabs. A running feather-fm opens the window itself.\n\n"
        "  --select PATH   show PATH selected in its parent folder\n"
        "  --new-process   do not use or become the shared instance\n"
        "  --version       print the version\n"
@@ -90,10 +90,10 @@ int main(int argc, char** argv) {
     if (!only_paths && a.size() > 1 && a[0] == '-') {
       if (a == "--") only_paths = true;
       else if (a == "--help" || a == "-h") { usage(); return 0; }
-      else if (a == "--version") { printf("feather-fs %s\n", kVersion); return 0; }
+      else if (a == "--version") { printf("feather-fm %s\n", kVersion); return 0; }
       else if (a == "--new-process") own = true;
-      else if (a == "--select") { if (++i >= argc) { fputs("feather-fs: --select needs a path\n", stderr); return 2; } given = true; bad |= !add_request(argv[i], true, req); }
-      else { fprintf(stderr, "feather-fs: unknown option %s (see --help)\n", a.c_str()); return 2; }
+      else if (a == "--select") { if (++i >= argc) { fputs("feather-fm: --select needs a path\n", stderr); return 2; } given = true; bad |= !add_request(argv[i], true, req); }
+      else { fprintf(stderr, "feather-fm: unknown option %s (see --help)\n", a.c_str()); return 2; }
       continue;
     }
     given = true; bad |= !add_request(a, false, req);
@@ -103,8 +103,8 @@ int main(int argc, char** argv) {
 
   mallopt(M_ARENA_MAX, 2);                                    // worker threads would otherwise each grow a heap
   mallopt(M_TRIM_THRESHOLD, 256 * 1024);
-  g_set_prgname("feather-fs");
-  Fl_Window::default_xclass("feather-fs");
+  g_set_prgname("feather-fm");
+  Fl_Window::default_xclass("feather-fm");
   Fl::lock();
   set_poster(poster);
   Fl::add_check(drain);
