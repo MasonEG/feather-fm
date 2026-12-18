@@ -56,7 +56,7 @@ jobs:
           - { image: 'opensuse/tumbleweed', setup: 'zypper -n install xorg-x11-server-Xvfb xauth which dejavu-fonts && zypper -n --no-gpg-checks install ./dist/*.rpm' }
           - { image: 'archlinux:latest', setup: 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth which ttf-dejavu && pacman -U --noconfirm dist/*.pkg.tar.zst' }
           - { image: 'archlinux:latest', setup: 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth which ttf-dejavu glib2 libarchive pango cairo libxinerama libxcursor libxfixes wayland libxkbcommon dbus && mkdir /t && tar -C /t --strip-components=1 -xzf dist/*.tar.gz && /t/install.sh /usr', what: tarball }
-          - { image: 'fedora:latest', setup: 'dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth which dejavu-sans-fonts glib2 && f=$(ls $PWD/dist/*.AppImage) && chmod +x $f && printf "#!/bin/sh\nexec %s --appimage-extract-and-run \"\$@\"\n" $f > /usr/local/bin/feather-fm && chmod +x /usr/local/bin/feather-fm', what: AppImage }
+          - { image: 'fedora:latest', setup: 'dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth which dejavu-sans-fonts glib2 libwayland-client libwayland-cursor libxkbcommon dbus-libs && f=$(ls $PWD/dist/*.AppImage) && chmod +x $f && printf "#!/bin/sh\nexec %s --appimage-extract-and-run \"\$@\"\n" $f > /usr/local/bin/feather-fm && chmod +x /usr/local/bin/feather-fm', what: AppImage }
     name: install ${{ matrix.what || 'package' }} on ${{ matrix.image }}
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
