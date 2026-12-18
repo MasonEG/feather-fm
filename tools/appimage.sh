@@ -2,7 +2,8 @@
 # Builds dist/feather-fm-VERSION-x86_64.AppImage from build-package (run tools/package.sh first).
 # Downloads linuxdeploy into build-package/tools on first use. GLib, D-Bus, systemd and their libraries come from
 # the host system: GIO plugins such as gvfs must match its GLib, and newer host libraries need newer versions of
-# libraries they share with ours than the Ubuntu 22.04 copies we would bundle.
+# libraries they share with ours than the Ubuntu 22.04 copies we would bundle. libbz2 stays bundled: Fedora names it
+# libbz2.so.1, not libbz2.so.1.0.
 set -e; umask 022
 root=$(cd "$(dirname "$0")/.." && pwd); cd "$root"; b=$root/build-package
 [ -x "$b/feather-fm" ] || { echo "Run tools/package.sh first." >&2; exit 1; }
@@ -25,7 +26,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 LDAI_OUTPUT="$root/dist/feather-fm-$v-$arch.AppImage"
   --exclude-library 'libsystemd.so*' --exclude-library 'libdbus-1.so*' --exclude-library 'libmount.so*' \
   --exclude-library 'libblkid.so*' --exclude-library 'libselinux.so*' --exclude-library 'libpcre2-8.so*' \
   --exclude-library 'libffi.so*' --exclude-library 'libz.so*' --exclude-library 'liblzma.so*' \
-  --exclude-library 'libzstd.so*' --exclude-library 'liblz4.so*' --exclude-library 'libbz2.so*' \
+  --exclude-library 'libzstd.so*' --exclude-library 'liblz4.so*' \
   --exclude-library 'libgcrypt.so*' --exclude-library 'libgpg-error.so*' --exclude-library 'libcap.so*' \
   --output appimage
 rm -rf "$app"
