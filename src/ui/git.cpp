@@ -37,7 +37,6 @@ private:
 // Path below the repository, "." for the repository itself.
 std::string relative(const std::string& root, const std::string& p) { const size_t n = root == "/" ? 1 : root.size() + 1; return p == root ? "." : p.size() > n && p.rfind(root, 0) == 0 && p[n - 1] == '/' ? p.substr(n) : p; }
 Args diff_args(Args rest) { Args a = {"diff", "--no-ext-diff", "--no-textconv"}; a.insert(a.end(), rest.begin(), rest.end()); return a; }
-void changed() { mw_git_changed(); }
 
 void dlg_failed(const std::string& what, const std::string& dir, const Args& args, const GitResult& r) {
   Metrics m = metrics(); std::string msg = r.err;
@@ -147,7 +146,7 @@ private:
     if (busy_) return;
     busy_ = true; state(); if (!doing.empty()) branch_->set(doing + "...", theme.dim);
     git_run(root_, args, [=, this, a = alive](GitResult r) {
-      changed(); if (!r.ok && !r.cancelled) dlg_failed("Git " + args[0], root_, args, r); else if (!done.empty()) report(done, false);
+      if (!r.ok && !r.cancelled) dlg_failed("Git " + args[0], root_, args, r); else if (!done.empty()) report(done, false);
       if (!*a) return;
       busy_ = false; if (r.ok && then) then(); refresh(); state();
     });
@@ -189,7 +188,7 @@ GitHead git_here(MainWindow& w) {
 void git_do(const std::string& dir, Args args, const std::string& doing, const std::string& done, Fn after) {
   report(doing + "...", false);
   git_run(dir, args, [=](GitResult r) {
-    changed(); refresh_status();
+    refresh_status();
     if (!r.ok) { report(doing + " failed", true); dlg_failed("Git " + args[0], dir, args, r); return; }
     report(done, false); if (after) after();
   }, [=](std::string l) { report(doing + ": " + l, false); });
@@ -267,7 +266,7 @@ void dlg_git_checkout(const GitHead& g) {
     if (to[0] == '-') { msg->set("A name cannot start with a dash.", theme.bad); return; }
     st->busy = true; msg->set("Checking out " + to + "...", theme.dim);
     git_run(g.root, a, [=, alive = d->alive](GitResult x) {
-      changed(); refresh_status();
+      refresh_status();
       if (!*alive) { if (!x.ok) dlg_failed("Git checkout", g.root, a, x); return; }
       st->busy = false;
       if (x.ok) { report("Now on " + to, false); d->dismiss(); return; }

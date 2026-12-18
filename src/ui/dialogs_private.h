@@ -113,7 +113,9 @@ void mw_set_filter(MainWindow&, const std::string&);
 void mw_escape(MainWindow&);
 void mw_focus_sidebar(MainWindow&);
 void mw_ops_changed(const OpStatus*);     // status lines; a finished op also refreshes free space
+// Our own title bar instead of the desktop's: Wayland only, off unless chosen.
+bool titlebar_possible(); bool titlebar_on(); void titlebar_set(bool on);
+void window_move(MainWindow&); void window_menu(MainWindow&); void window_resize(MainWindow&, int edge);   // with the button held
 MainWindow* mw_active();                  // most recently focused window, or nullptr
-void popup_main_menu(MainWindow&, int x, int y); void popup_git_menu(MainWindow&, int x, int y);
-void mw_git_changed();                    // ask again for the branch shown in each window
+void popup_main_menu(MainWindow&, int x, int y);
 }

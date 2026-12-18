@@ -114,7 +114,7 @@ struct TempGuard {                          // removes an unfinished temp object
 
 // ---------- trash.cpp ----------
 struct TrashRoot { std::string dir, topdir; };        // topdir empty for the home trash
-std::vector<TrashRoot> trash_roots(bool skip_remote);
+std::vector<TrashRoot> trash_roots(bool skip_remote, const std::string& except = "");   // except: one remote mount to keep
 extern std::atomic<bool> g_home_trash_only;           // test seam: ignore per-volume trashes
 // Moves path to the trash through GIO. On success trashed is its new path ("" if it could not be located).
 bool trash_path(const std::string& path, std::string& trashed, std::string& err);

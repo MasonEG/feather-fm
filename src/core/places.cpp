@@ -143,8 +143,10 @@ Line split_bookmark(std::string l) {
 }
 std::string bookmark_path(const std::string& uri) {
   std::string p = uri_to_path(uri);
-  while (p.size() > 1 && p.back() == '/') p.pop_back();
-  return p.empty() ? uri : p;
+  if (p.empty()) p = uri;                    // a server: same trailing-slash rule, but "sftp://" stays whole
+  const size_t keep = p.find("://") == std::string::npos ? 1 : p.find("://") + 3;
+  while (p.size() > keep && p.back() == '/') p.pop_back();
+  return p;
 }
 template <class F> void each_line(const std::string& text, F f) {
   for (size_t i = 0; i < text.size();) {

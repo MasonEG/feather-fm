@@ -177,8 +177,14 @@ const Fl_Menu_* menu_look() {
 }
 
 // ---------- fonts ----------
+// Scrollbars follow the text size; the setting makes them thinner or wider than that.
+static const char* const kBars[] = {"thin", "normal", "wide"};
+static int g_bars = -1;
+int scrollbars() { if (g_bars < 0) { g_bars = 1; for (int i = 0; i < 3; ++i) if (cfg("scrollbars", "normal") == kBars[i]) g_bars = i; } return g_bars; }
+int scrollbar_w() { static const int pct[] = {65, 100, 140}; return std::max(5, (theme.size * 11 * pct[scrollbars()] + 600) / 1200); }
 static void apply_size() {
   theme.row_h = theme.size + 5;
+  Fl::scrollbar_size(scrollbar_w());
   FL_NORMAL_SIZE = theme.size;
   fl_message_font(theme.font, theme.size);
   Fl_Tooltip::font(theme.font);
@@ -210,7 +216,12 @@ static void apply_fonts(const ThemeDef& d) {
   static const std::string mono = find_face({"JetBrains Mono", "IBM Plex Mono", "Iosevka", "Cascadia Mono", "Fira Mono", "DejaVu Sans Mono",
                                              "Noto Sans Mono", "Liberation Mono", "Ubuntu Mono", "Hack", "Source Code Pro", "Monospace"}, mono0);
   // The user's own choice wins over the theme's, which wins over the first installed one.
-  g_auto_mono = find_face({d.mono_font}, mono); g_auto_ui = find_face({d.font}, sans);
+  auto list = [](const std::string& v) {     // "Tahoma, Verdana": the first one installed
+    std::vector<std::string> r;
+    for (size_t i = 0; i <= v.size();) { size_t e = v.find(',', i); if (e == std::string::npos) e = v.size(); std::string f = trim(v.substr(i, e - i)); if (!f.empty()) r.push_back(f); i = e + 1; }
+    return r;
+  };
+  g_auto_mono = find_face(list(d.mono_font), mono); g_auto_ui = find_face(list(d.font), sans);
   const std::string m = find_face({g_fonts.mono}, g_auto_mono), u = d.mono ? m : find_face({g_fonts.ui}, g_auto_ui);
   // Every stock label/menu/dialog font becomes the chosen one, so widgets need no per-widget setup.
   for (int f = 0; f < 12; f++) Fl::set_font(static_cast<Fl_Font>(f), kept.insert(f >= FL_COURIER && f < FL_TIMES ? m : u).first->c_str());
@@ -350,7 +361,6 @@ void theme_init() {
   fl_contrast_function([](Fl_Color fg, Fl_Color bg, int, int) -> Fl_Color { return bg == theme.accent_bg ? theme.accent_fg : bg == theme.sel_bg || bg == FL_SELECTION_COLOR ? theme.sel_fg : fg; });
   fl_contrast_mode(FL_CONTRAST_CUSTOM);
 
-  Fl::scrollbar_size(11);
   Fl::visible_focus(1);
   Fl_Tooltip::color(theme.menu);
   Fl_Tooltip::textcolor(theme.menu_fg);
@@ -368,6 +378,11 @@ void theme_init() {
   if (!access(themes_dir().c_str(), R_OK)) mine = watch_dir(themes_dir(), [] { if (g_now.user) theme_preview(std::string(g_now.id)); });
 }
 
+void scrollbars_set(int i) {
+  if (i < 0 || i > 2 || i == scrollbars()) return;
+  g_bars = i; cfg_set("scrollbars", kBars[i]);
+  apply_size(); relayout();
+}
 void theme_zoom(int delta) {
   const int s = std::clamp(theme.size + delta, 9, 24);
   if (s == theme.size) return;

@@ -16,7 +16,7 @@ static bool remote_fs(const char* t) {
   static const char* const k[] = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "autofs", "davfs", "fuse.sshfs", "fuse.rclone", "fuse.gvfsd-fuse", "fuse.portal"};
   return t && std::any_of(std::begin(k), std::end(k), [&](const char* s) { return !strcmp(s, t); });
 }
-std::vector<TrashRoot> trash_roots(bool skip_remote) {
+std::vector<TrashRoot> trash_roots(bool skip_remote, const std::string& except) {
   std::vector<TrashRoot> r{{join(g_get_user_data_dir(), "Trash"), ""}};
   if (g_home_trash_only) return r;
   std::string uid = std::to_string(getuid());
@@ -25,7 +25,7 @@ std::vector<TrashRoot> trash_roots(bool skip_remote) {
   for (GList* i = l; i; i = i->next) {
     auto* m = static_cast<GUnixMountEntry*>(i->data);
     const char* t = g_unix_mount_get_fs_type(m); std::string top = g_unix_mount_get_mount_path(m);
-    if (g_unix_mount_is_system_internal(m) || (t && (!strcmp(t, "autofs") || !strcmp(t, "fuse.portal") || !strcmp(t, "fuse.gvfsd-fuse"))) || (skip_remote && remote_fs(t)) || !seen.insert(top).second) continue;
+    if (g_unix_mount_is_system_internal(m) || (t && (!strcmp(t, "autofs") || !strcmp(t, "fuse.portal") || !strcmp(t, "fuse.gvfsd-fuse"))) || (skip_remote && remote_fs(t) && top != except) || !seen.insert(top).second) continue;
     struct stat st;
     auto mine = [&](const std::string& p) { return lstat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == getuid(); };
     std::string shared = join(top, ".Trash"), own = join(top, ".Trash-" + uid);
@@ -89,12 +89,22 @@ static bool read_info(const TrashRoot& r, const std::string& name, Info& out) {
   return !norm(out.path).empty();
 }
 
-static std::string locate(const std::string& base, const struct stat& want) {
+static std::vector<std::string> mount_paths() {      // reads the mount table only, never a mount
+  std::vector<std::string> r;
+  GList* l = g_unix_mounts_get(nullptr);
+  for (GList* i = l; i; i = i->next) r.push_back(g_unix_mount_get_mount_path(static_cast<GUnixMountEntry*>(i->data)));
+  g_list_free_full(l, reinterpret_cast<GDestroyNotify>(g_unix_mount_free));
+  return r;
+}
+// Looks in the home trash and in the trash of the item's own mount; a dead server elsewhere must not hang it.
+static std::string locate(const std::string& base, const std::string& from, const struct stat& want) {
   auto hit = [&](const std::string& p, bool& exists) {
     struct stat st; exists = lstat(p.c_str(), &st) == 0;
     return exists && st.st_ino == want.st_ino && st.st_dev == want.st_dev;
   };
-  auto roots = trash_roots(false);
+  std::string own; size_t best = 0;
+  for (auto& m : mount_paths()) if ((from == m || from.rfind(m == "/" ? m : m + "/", 0) == 0) && m.size() >= best) { own = m; best = m.size(); }
+  auto roots = trash_roots(true, own);
   for (auto& r : roots) {                                // the names GIO picks: a.b, a.2.b, a.3.b ...
     std::string files = join(r.dir, "files"); bool exists = true;
     for (int i = 1; exists && i < 100000; i++) {
@@ -122,7 +132,7 @@ bool trash_path(const std::string& path, std::string& trashed, std::string& err)
   bool ok = g_file_trash(f, nullptr, &e);
   g_object_unref(f);
   if (!ok) { err = e ? e->message : "cannot be moved to the trash"; g_clear_error(&e); return false; }
-  trashed = locate(basename_of(p), st);
+  trashed = locate(basename_of(p), p, st);
   return true;
 }
 bool trash_untrash(const std::string& trashed, const std::string& orig) {

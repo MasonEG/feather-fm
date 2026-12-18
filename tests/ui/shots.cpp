@@ -337,7 +337,7 @@ static void shots() {
   text("run/main.py", "print(1)\n", 0); execute_with(*m, D("run/main.py"), ""); pump(300); shot("execute-with", last_dialog()); done(last_dialog());
   if (make_repo()) {
     sh("cd orbit-sim && echo 'New: --days accepts fractions.' >> README.md && sed -i 's/dt \\* dt/h2/' src/integrator.cpp && git add src && echo x > src/kepler.cpp && rm LICENSE && echo a >> docs/notes.pdf && git add docs");
-    m->view().go(D("orbit-sim")); pump(700); m->view().select_none(); shot("git-bar", m); GitHead g = git_here(*m);
+    m->view().go(D("orbit-sim")); pump(700); m->view().select_none(); shot("git-repo", m); GitHead g = git_here(*m);
     dlg_git_status(g); pump(600); for (int i = 0; i < 3; ++i) lists(last_dialog())[0]->key(FL_Down); pump(400); put(inputs(last_dialog())[0], "Use the squared step"); shot("git-status", last_dialog()); done(last_dialog());
     dlg_git_checkout(g); pump(400); shot("git-checkout", last_dialog()); put(inputs(last_dialog())[0], "plot"); shot("git-checkout-new", last_dialog()); done(last_dialog());
     dlg_git_log(g, ""); pump(600); shot("git-log", last_dialog()); done(last_dialog());

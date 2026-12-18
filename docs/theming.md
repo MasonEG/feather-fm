@@ -12,7 +12,10 @@
 - Menu > View > Theme..., or Ctrl+Shift+Y: moving through the list previews each theme, Escape restores the old one.
 - Ctrl+Shift+L switches between light and dark.
 
-Built in: `blender-dark` (default), `blender-light` (default light), `bloomberg`, `salmon`, `phosphor`, `fjord`, `dusk`, `high-contrast`.
+Built in: `blender-dark` (default), `blender-light` (default light), `bloomberg`, `salmon`, `phosphor`, `fjord`, `dusk`, `high-contrast`,
+and some borrowed from other desktops and toolkits: `swing-ocean` (Java Swing), `platinum` (Mac OS 8 and 9), `aqua` (early Mac OS X),
+`luna` (Windows XP), `win95`, `cde` (Unix CDE), `beos`, `workbench` (Amiga), `tailwind`, `tailwind-night` and `synthwave`.
+They ask for the period's font and use a common one when it is not installed.
 
 ## Writing one
 Save as `~/.config/feather-fm/themes/NAME.theme`. Edits to the theme in use apply on save, provided the folder existed when feather-fm started.
@@ -30,7 +33,7 @@ Anything left out comes from `inherit`, which must be a built-in theme. Lines th
 | `appearance` | `light` or `dark` |
 | `radius` | 0 (square) to 12 |
 | `caps`, `mono`, `lines` | `yes` or `no` |
-| `font`, `mono_font` | font family names; `ui_font` and `font` in `~/.config/feather-fm/config` override them |
+| `font`, `mono_font` | font family names, several separated by commas: the first installed one is used. `ui_font` and `font` in `~/.config/feather-fm/config` override them |
 | colours | `#rrggbb` or `#rgb` |
 
 Colours: `bg` `panel` `row_alt` `grid` `outline` `bar` `section`, `text` `dim` `faint` `heading`, `accent` `accent_bg` `accent_fg`, `sel_bg` `sel_fg`

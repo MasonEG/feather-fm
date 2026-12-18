@@ -32,16 +32,24 @@ CommandBar::~CommandBar() {
 static int cw() { return std::max(5, str_w("0")); }
 int CommandBar::nav_w() const { fl_font(theme.font, theme.size); return cw() * 9; }
 int CommandBar::menu_w() const { fl_font(theme.font, theme.size); return cw() * 6; }
-// "GIT", followed by the branch inside a repository. Left out when there is no room or no git.
-std::string CommandBar::git_text() const {
-  std::string b = to_utf8_display(git_.branch);
-  if (b.size() > 24) { b.resize(22); while (!b.empty() && ((unsigned char)b.back() & 0xC0) == 0x80) b.pop_back(); b += ".."; }
-  return git_ ? cap("GIT ") + b : cap("GIT");
-}
-int CommandBar::git_w() const { fl_font(theme.font, theme.size); return git_installed() && w() > 60 * cw() ? str_w(git_text()) + 2 * cw() : 0; }
-void CommandBar::set_git(const GitHead& g) {
-  if (g.root == git_.root && g.branch == git_.branch) return;
-  git_ = g; resize(x(), y(), w(), h()); redraw();
+int CommandBar::btn_w() const { return std::max(h() + 8, cw() * 5); }
+int CommandBar::ctl_w() const { return titlebar_on() ? 3 * btn_w() : 0; }
+int CommandBar::ctl_at(int mx) const { const int c0 = x() + w() - ctl_w(); return ctl_w() && mx >= c0 ? std::min(2, (mx - c0) / btn_w()) : -1; }
+// Drawn, not letters, so they look the same in every font: a line, a square (two when maximized), a cross.
+void CommandBar::draw_controls() {
+  const int bw = btn_w(), c0 = x() + w() - ctl_w(), s = std::max(4, h() / 3) | 1, cy = y() + h() / 2;
+  for (int i = 0; i < 3; ++i) {
+    const int bx = c0 + i * bw, cx = bx + bw / 2;
+    const bool hot = i == hot_, down = hot && i == down_;
+    if (hot) fill_box(bx + 1, y() + 2, bw - 2, h() - 5, i == 2 ? theme.bad : down ? theme.accent_bg : theme.button);
+    fl_color(hot && i == 2 ? theme.accent_fg : hot ? theme.button_fg : theme.dim);
+    fl_line_style(FL_SOLID, std::max(1, theme.size / 12));
+    if (i == 0) fl_xyline(cx - s / 2, cy + s / 2, cx + s / 2);
+    else if (i == 1 && win_.maximize_active()) { fl_rect(cx - s / 2, cy - s / 2 + 2, s - 2, s - 2); fl_xyline(cx - s / 2 + 2, cy - s / 2, cx + s / 2); fl_yxline(cx + s / 2, cy - s / 2, cy + s / 2 - 2); }
+    else if (i == 1) fl_rect(cx - s / 2, cy - s / 2, s, s);
+    else { fl_line(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2); fl_line(cx - s / 2, cy + s / 2, cx + s / 2, cy - s / 2); }
+    fl_line_style(0);
+  }
 }
 int CommandBar::label_w() const { fl_font(theme.font, theme.size); return cw() * 8; }
 static const char* mode_name(CommandBar::Mode m, bool content) {
@@ -56,7 +64,7 @@ static const char* mode_name(CommandBar::Mode m, bool content) {
 void CommandBar::resize(int X, int Y, int W, int H) {
   Fl_Widget::resize(X, Y, W, H);
   int l = nav_w() + label_w();
-  in_->resize(X + l, Y + 1, std::max(20, W - l - menu_w() - git_w()), H - 2);
+  in_->resize(X + l, Y + 1, std::max(20, W - l - menu_w() - ctl_w()), H - 2);
   if (popup()) place_popup();
 }
 void CommandBar::place_popup() {
@@ -79,14 +87,10 @@ void CommandBar::draw() {
   draw_str("<", x(), y(), 3 * c, h(), v.can_back() ? theme.heading : theme.faint, Al::Center);
   draw_str(">", x() + 3 * c, y(), 3 * c, h(), v.can_forward() ? theme.heading : theme.faint, Al::Center);
   draw_str("^", x() + 6 * c, y(), 3 * c, h(), path_ != "/" ? theme.heading : theme.faint, Al::Center);
-  int mx = x() + w() - menu_w();
+  if (ctl_w()) draw_controls();
+  int mx = x() + w() - ctl_w() - menu_w();
   if (theme.radius) fill_box(mx, y() + 2, menu_w() - 3, h() - 5, theme.button);
   draw_str(cap("MENU"), mx, y(), menu_w() - (theme.radius ? 3 : 0), h(), theme.button_fg, Al::Center);
-  if (int gw = git_w()) {
-    mx -= gw;
-    if (theme.radius) fill_box(mx, y() + 2, gw - 3, h() - 5, theme.button);
-    draw_str(git_text(), mx, y(), gw - (theme.radius ? 3 : 0), h(), git_ ? theme.button_fg : theme.dim, Al::Center);
-  }
   segs_.clear();
   if (editing_) {
     int lx = x() + nav_w();
@@ -98,6 +102,7 @@ void CommandBar::draw() {
     if (src_ != FileView::Source::Folder || path_.empty() || path_[0] != '/') {
       std::string pre = src_ == FileView::Source::Search ? cap("FIND  ") : "";
       draw_str(pre + title_, px, y(), avail, h(), theme.heading);
+      crumbs_end_ = px + std::min(avail, str_w(pre + title_));
     } else {
       std::vector<std::pair<std::string, std::string>> parts;  // label, path
       parts.emplace_back("/", "/");
@@ -117,6 +122,7 @@ void CommandBar::draw() {
         if (!last) draw_str(">", px, y(), sep, h(), theme.faint, Al::Center);
         px += sep;
       }
+      crumbs_end_ = px - sep;
     }
   }
   fl_color(theme.grid); fl_xyline(x(), y() + h() - 1, x() + w() - 1);
@@ -125,11 +131,30 @@ void CommandBar::draw() {
 
 int CommandBar::handle(int e) {
   if (e == FL_FOCUS && !editing_) return 0;
-  if (e == FL_ENTER || e == FL_MOVE) { Fl_Group::handle(e); return 1; }
+  if (e == FL_ENTER || e == FL_MOVE || e == FL_LEAVE) {
+    const int h = e == FL_LEAVE ? -1 : ctl_at(Fl::event_x());
+    if (h != hot_) { hot_ = h; redraw(); }
+    Fl_Group::handle(e); return 1;
+  }
+  if (e == FL_DRAG && (grab_ || down_ >= 0)) {
+    if (grab_ && std::abs(Fl::event_x() - grab_x_) + std::abs(Fl::event_y() - grab_y_) > 4) { grab_ = false; window_move(win_); }
+    if (down_ >= 0) { const int h = Fl::event_inside(this) ? ctl_at(Fl::event_x()) : -1; if (h != hot_) { hot_ = h; redraw(); } }
+    return 1;
+  }
+  if (e == FL_RELEASE && (grab_ || down_ >= 0)) {
+    const int b = down_; down_ = -1; redraw();
+    if (grab_) { grab_ = false; return 1; }   // a click, not a drag
+    if (b != hot_) return 1;
+    if (b == 0) win_.iconize();
+    else if (b == 1) win_.maximize_active() ? win_.un_maximize() : win_.maximize();
+    else win_.do_callback();               // asks first when something still runs, like the desktop's close button
+    return 1;
+  }
   if (e == FL_PUSH) {
     int mx = Fl::event_x(), c = cw(); fl_font(theme.font, theme.size);
-    if (mx >= x() + w() - menu_w()) { popup_main_menu(win_, x() + w() - menu_w(), y() + h()); return 1; }
-    if (int gx = x() + w() - menu_w() - git_w(); mx >= gx) { popup_git_menu(win_, gx, y() + h()); return 1; }
+    if (int b = ctl_at(mx); b >= 0) { if (Fl::event_button() == FL_LEFT_MOUSE) { down_ = hot_ = b; redraw(); } return 1; }
+    const int menu_x = x() + w() - ctl_w() - menu_w();
+    if (mx >= menu_x) { popup_main_menu(win_, menu_x, y() + h()); return 1; }
     if (mx < x() + nav_w()) {
       int b = (mx - x()) / (3 * c);
       run_action(win_, b == 0 ? "back" : b == 1 ? "forward" : "up"); return 1;
@@ -146,6 +171,11 @@ int CommandBar::handle(int e) {
       if (p == path_) break;
       if (Fl::event_button() == FL_MIDDLE_MOUSE || Fl::event_ctrl()) win_.new_tab(p); else win_.view().go(p);
       return 1;
+    }
+    if (titlebar_on() && mx > crumbs_end_ + 2 * c) {   // after the path the bar is a title bar: drag, double-click, right-click
+      if (Fl::event_button() == FL_RIGHT_MOUSE) { window_menu(win_); return 1; }
+      if (Fl::event_clicks()) { Fl::event_clicks(0); win_.maximize_active() ? win_.un_maximize() : win_.maximize(); return 1; }
+      grab_ = true; grab_x_ = Fl::event_x(); grab_y_ = Fl::event_y(); return 1;
     }
     begin_path();
     return 1;

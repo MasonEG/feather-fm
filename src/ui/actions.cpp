@@ -33,6 +33,10 @@ bool repo_sel(W w) {                         // not for a repository that is its
 bool clonable(W w) { return real_dir(w) && git_installed(); }
 
 // ---------- helpers ----------
+void bookmark(W w, const std::string& path) {
+  for (auto& p : places()) if (p.kind == PlaceKind::Bookmark && p.path == path) { w.flash(basename_of(path) + " is already in Bookmarks"); return; }
+  add_bookmark(path); w.flash("Added " + basename_of(path) + " to Bookmarks");
+}
 std::string home_of(W w) { return real_dir(w) ? w.view().path() : home_dir(); }
 Done fail(W w, std::string what) {
   return [ref = weak_ref(&w), what](std::string e) { if (auto* m = ref(); m && !e.empty()) m->flash(what + ": " + e, true); };
@@ -167,6 +171,9 @@ std::vector<Action> build() {
   add("view_list", "List view", "Ctrl+1", V, any, [](W w, S) { w.view().set_mode(ViewMode::List); });
   add("view_compact", "Compact view", "Ctrl+2", V, any, [](W w, S) { w.view().set_mode(ViewMode::Compact); });
   add("view_thumbs", "Thumbnail view", "Ctrl+3", V, any, [](W w, S) { w.view().set_mode(ViewMode::Thumbs); });
+  add("scrollbars_thin", "Thin scrollbars", "", V, any, [](W, S) { scrollbars_set(0); });
+  add("scrollbars_normal", "Normal scrollbars", "", V, any, [](W, S) { scrollbars_set(1); });
+  add("scrollbars_wide", "Wide scrollbars", "", V, any, [](W, S) { scrollbars_set(2); });
   add("hidden", "Show hidden files", "Ctrl+H", V, any, [](W w, S) { w.view().set_show_hidden(!w.view().show_hidden()); });
   add("sort_name", "Sort by name", "", V, any, [](W w, S) { sort_by(w, SortKey::Name); });
   add("sort_size", "Sort by size", "", V, any, [](W w, S) { sort_by(w, SortKey::Size); });
@@ -199,7 +206,8 @@ std::vector<Action> build() {
   add("search", "Search by name", "Ctrl+F, ?", G, any, [](W w, S s) { w.focus_command("?" + s); });
   add("search_content", "Search file contents", "Ctrl+Shift+F", G, any, [](W w, S s) { w.focus_command("??" + s); });
   add("filter", "Filter this list", "/", G, any, [](W w, S) { w.focus_command("/"); });
-  add("bookmark", "Bookmark this folder", "Ctrl+D", G, real_dir, [](W w, S) { add_bookmark(w.view().path()); w.flash("Bookmark added"); });
+  add("bookmark", "Bookmark this folder", "Ctrl+D", G, real_dir, [](W w, S) { bookmark(w, w.view().path()); });
+  add("bookmark_selected", "Add to bookmarks", "", G, one_dir, [](W w, S) { bookmark(w, w.view().selected_paths()[0]); });
   add("connect", "Connect to server...", "", G, any, [](W w, S) { dlg_connect(w); });
 
   const char* N = "Window";
@@ -214,6 +222,7 @@ std::vector<Action> build() {
   add("focus_sidebar", "Focus sidebar", "Shift+F9", N, any, [](W w, S) { mw_focus_sidebar(w); });
   add("close_window", "Close window", "Ctrl+Shift+W", N, any, [](W w, S) { mw_request_close(w); });
   add("quit", "Quit", "Ctrl+Q", N, any, [](W, S) { mw_quit_all(); });
+  add("own_titlebar", "Use feather-fm's own title bar", "", N, [](W) { return titlebar_possible(); }, [](W, S) { titlebar_set(!titlebar_on()); });
 
   const char* R = "Git";           // menus in this category leave out the first word
   add("git_status", "Git status and commit...", "Ctrl+G", R, repo, [](W w, S) { dlg_git_status(git_here(w)); });
@@ -300,10 +309,12 @@ public:
     picks_.push_back({a, arg}); it.user_data_ = &picks_.back();
     if (a->enabled && !a->enabled(w)) it.flags |= FL_MENU_INACTIVE;
     if (arg.empty()) for (auto& k : keys()) if (k.action == a) { it.shortcut_ = k.state | k.key; break; }
+    if (!strcmp(id, "own_titlebar")) it.flags |= FL_MENU_TOGGLE | (titlebar_on() ? FL_MENU_VALUE : 0);
     if (!strcmp(id, "hidden")) it.flags |= FL_MENU_TOGGLE | (w.view().show_hidden() ? FL_MENU_VALUE : 0);
     if (!strcmp(id, "dirs_first")) it.flags |= FL_MENU_TOGGLE | (w.view().sort().dirs_first ? FL_MENU_VALUE : 0);
     auto radio = [&](const char* i, bool on) { if (!strcmp(id, i)) it.flags |= FL_MENU_RADIO | (on ? FL_MENU_VALUE : 0); };
     radio("view_list", w.view().mode() == ViewMode::List); radio("view_compact", w.view().mode() == ViewMode::Compact); radio("view_thumbs", w.view().mode() == ViewMode::Thumbs);
+    radio("scrollbars_thin", scrollbars() == 0); radio("scrollbars_normal", scrollbars() == 1); radio("scrollbars_wide", scrollbars() == 2);
     radio("sort_name", w.view().sort().key == SortKey::Name); radio("sort_size", w.view().sort().key == SortKey::Size);
     radio("sort_type", w.view().sort().key == SortKey::Type); radio("sort_modified", w.view().sort().key == SortKey::Modified);
     items_.push_back(it);
@@ -388,7 +399,7 @@ void popup_context_menu(MainWindow& w, bool on_item) {
     m.add_all(w, {"open", "open_with"});
     add_run(m, w);
     bool dir = one_dir(w);
-    if (dir) m.add_all(w, {"open_tab", "open_window"});
+    if (dir) m.add_all(w, {"open_tab", "open_window", "bookmark_selected"});
     if (src != Src::Folder) m.add(w, "show_in_folder");
     m.line();
     m.add_all(w, {"cut", "copy"});
@@ -414,7 +425,6 @@ void popup_context_menu(MainWindow& w, bool on_item) {
   m.run(w, Fl::event_x(), Fl::event_y());
 }
 
-void popup_git_menu(MainWindow& w, int x, int y) { Menu m; add_git(m, w, false); m.run(w, x, y); }
 void popup_main_menu(MainWindow& w, int x, int y) {
   Menu m; const char* cat = nullptr;
   for (auto& a : actions()) {

@@ -68,10 +68,13 @@ F1 lists every shortcut. The main ones:
 | F4, Ctrl+Shift+O | terminal here, file operations |
 | Ctrl+G, Ctrl+B | Git status and commit, Git checkout |
 | Ctrl+Shift+E, Ctrl+Shift+R | execute, execute with |
+| Ctrl+D | bookmark this folder; right-click a folder for Add to bookmarks |
+
+Drag a tab well away from the tab row to open it in a window of its own.
 
 ## Git
 
-Inside a repository the button beside Menu shows the branch and opens the Git menu; the same commands are under Git when you right-click.
+The Git commands are under Menu > Git, and under Git when you right-click.
 
 - **Status and commit**: changed files with their differences. Tick files to stage them, write a message, commit, pull and push.
 - **Checkout**: type to find a branch, name a new one, or enter a tag or commit. Remote branches are tracked automatically.
@@ -109,11 +112,19 @@ Fonts and their size are easiest to choose in Menu > View > Font... (Ctrl+Shift+
 | `terminal` | terminal for Execute and F4, such as `foot`; give an unfamiliar one its option too: `myterm -e` |
 | `run_commands` | set by Run commands... |
 | `font` | monospace font, for file previews and all text in monospace themes such as Bloomberg |
+| `scrollbars` | `thin`, `normal` or `wide`; they follow the font size. Also Menu > View |
+| `own_titlebar` | `1` hides the desktop's title bar and puts minimize, maximize and close beside Menu (Wayland only). Also Menu > Window |
+| `sidebar.collapsed` | sidebar sections folded away; click a section's heading to fold it |
+
+With feather-fm's own title bar, drag the empty part of the top bar to move the window, double-click it to maximize, and
+right-click it for the desktop's window menu. The window's edges resize it.
 
 ## Copying and dragging files between apps
 
 Copy, cut, paste and drag work with other file managers and apps on Wayland. Stock FLTK offers only plain text there, so
-`patches/fltk-wayland-file-lists.patch` adds file lists. Dropping files from another app copies them; hold Shift to move.
+`patches/fltk-wayland-file-lists.patch` adds file lists. `patches/fltk-wayland-redraw-and-menus.patch` stops FLTK writing into a
+buffer the compositor still reads (which left stale pixels under COSMIC), keeps menus usable when the compositor moves them
+away from the display edge, and lets the app move and resize its window for its own title bar. Dropping files from another app copies them; hold Shift to move.
 On X11 other apps receive copied or dragged files as text only.
 
 ## Architecture

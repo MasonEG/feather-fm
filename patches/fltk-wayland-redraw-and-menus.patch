@@ -1,0 +1,195 @@
+diff --git a/FL/wayland.H b/FL/wayland.H
+index 3b0fcb7..bcff64c 100644
+--- a/FL/wayland.H
++++ b/FL/wayland.H
+@@ -49,6 +49,11 @@ extern FL_EXPORT int fl_wl_buffer_scale(Fl_Window *window);
+ extern FL_EXPORT int fl_wl_copy_is_cut;
+ /** Set to 1 to receive text/uri-list data unmodified instead of as decoded paths. */
+ extern FL_EXPORT int fl_wl_raw_uri_list;
++/** Starts moving (\p edge 0) or resizing a top-level window with the pointer button held down.
++ \p edge is a libdecor_resize_edge: 1 top, 2 bottom, 3 left, 4 top left, 5 bottom left, 6 right, 7 top right, 8 bottom right. */
++extern FL_EXPORT void fl_wl_move_resize(Fl_Window *win, int edge);
++/** Shows the compositor's window menu for a top-level window at the pointer. */
++extern FL_EXPORT void fl_wl_window_menu(Fl_Window *win);
+ /** Set to 1 around Fl::paste() to prefer x-special/gnome-copied-files ("copy" or "cut", then URIs) when offered. */
+ extern FL_EXPORT int fl_wl_paste_copied_files;
+ typedef void *EGLContext;
+diff --git a/src/drivers/Wayland/Fl_Wayland_Graphics_Driver.H b/src/drivers/Wayland/Fl_Wayland_Graphics_Driver.H
+index ac8786a..4e1c4bd 100644
+--- a/src/drivers/Wayland/Fl_Wayland_Graphics_Driver.H
++++ b/src/drivers/Wayland/Fl_Wayland_Graphics_Driver.H
+@@ -45,6 +45,7 @@ public:
+     bool draw_buffer_needs_commit;
+     bool in_use; // true while being committed
+     bool released; // true after buffer_release() was called
++    struct wld_buffer *spare; // second wl_buffer, drawn into while the compositor holds the first
+   };
+   struct wld_shm_pool_data { // one record attached to each wl_shm_pool object
+     char *pool_memory; // start of mmap'ed memory encapsulated by the wl_shm_pool
+diff --git a/src/drivers/Wayland/Fl_Wayland_Graphics_Driver.cxx b/src/drivers/Wayland/Fl_Wayland_Graphics_Driver.cxx
+index 5c9539a..04805a3 100644
+--- a/src/drivers/Wayland/Fl_Wayland_Graphics_Driver.cxx
++++ b/src/drivers/Wayland/Fl_Wayland_Graphics_Driver.cxx
+@@ -170,9 +170,44 @@ static void copy_region(struct wld_window *window, cairo_region_t *r) {
+ }
+ 
+ 
++// Exchanges the wl_buffers of two records, with their places in their pools' lists.
++static void swap_shm(struct Fl_Wayland_Graphics_Driver::wld_buffer *a,
++                     struct Fl_Wayland_Graphics_Driver::wld_buffer *b) {
++  struct wl_list mark;
++  wl_list_insert(&a->link, &mark);
++  wl_list_remove(&a->link);
++  wl_list_insert(&b->link, &a->link);
++  wl_list_remove(&b->link);
++  wl_list_insert(&mark, &b->link);
++  wl_list_remove(&mark);
++  struct wl_buffer *w = a->wl_buffer; a->wl_buffer = b->wl_buffer; b->wl_buffer = w;
++  void *d = a->data; a->data = b->data; b->data = d;
++  struct wl_shm_pool *p = a->shm_pool; a->shm_pool = b->shm_pool; b->shm_pool = p;
++  bool u = a->in_use; a->in_use = b->in_use; b->in_use = u;
++  wl_buffer_set_user_data(a->wl_buffer, a);
++  wl_buffer_set_user_data(b->wl_buffer, b);
++}
++
++
+ void Fl_Wayland_Graphics_Driver::buffer_commit(struct wld_window *window, cairo_region_t *r)
+ {
+   if (!window->buffer->wl_buffer) create_shm_buffer(window->buffer);
++  // A compositor may read the committed wl_buffer until it releases it, and some (COSMIC) keep it
++  // until the next commit. Writing into it then can show half-updated pixels, so use a second one.
++  struct wld_buffer *b = window->buffer;
++  if (b->in_use) {
++    if (!b->spare) {
++      b->spare = (struct wld_buffer*)calloc(1, sizeof(struct wld_buffer));
++      b->spare->draw_buffer.width = b->draw_buffer.width;
++      b->spare->draw_buffer.stride = b->draw_buffer.stride;
++      b->spare->draw_buffer.data_size = b->draw_buffer.data_size;
++      create_shm_buffer(b->spare);
++    }
++    if (!b->spare->in_use) {
++      swap_shm(b, b->spare);
++      r = NULL; // the other buffer holds an older frame
++    }
++  }
+   cairo_surface_t *surf = cairo_get_target(window->buffer->draw_buffer.cairo_);
+   cairo_surface_flush(surf);
+   if (r) copy_region(window, r);
+@@ -250,6 +285,11 @@ void Fl_Wayland_Graphics_Driver::buffer_release(struct wld_window *window)
+     delete[] window->buffer->draw_buffer.buffer;
+     window->buffer->draw_buffer.buffer = NULL;
+     cairo_destroy(window->buffer->draw_buffer.cairo_);
++    struct wld_buffer *spare = window->buffer->spare;
++    if (spare) {
++      spare->released = true;
++      if (!spare->in_use) do_buffer_release(spare);
++    }
+     if (!window->buffer->in_use) do_buffer_release(window->buffer);
+     window->buffer = NULL;
+   }
+diff --git a/src/drivers/Wayland/Fl_Wayland_Window_Driver.cxx b/src/drivers/Wayland/Fl_Wayland_Window_Driver.cxx
+index 81615a9..bb04a70 100644
+--- a/src/drivers/Wayland/Fl_Wayland_Window_Driver.cxx
++++ b/src/drivers/Wayland/Fl_Wayland_Window_Driver.cxx
+@@ -971,8 +971,7 @@ static void handle_configure(struct libdecor_frame *frame,
+     }
+   }
+ 
+-  if (window->fl_win->border())
+-    driver->is_maximized(window_state & LIBDECOR_WINDOW_STATE_MAXIMIZED);
++  driver->is_maximized(window_state & LIBDECOR_WINDOW_STATE_MAXIMIZED); // also when the app draws its own title bar
+   if (window_state & LIBDECOR_WINDOW_STATE_MAXIMIZED) state = libdecor_state_new(width,
+                                                                                  height);
+   else state = libdecor_state_new(int(ceil(width/f)*f), int(ceil(height/f)*f));
+@@ -1165,6 +1164,20 @@ static void popup_configure(void *data, struct xdg_popup *xdg_popup, int32_t x,
+     // make selected item visible, if there's one
+     Fl_Window_Driver::scroll_to_selected_item(window->fl_win);
+   }
++  // The compositor moves a popup that would leave the display (constraint adjustment) and FLTK is not told.
++  // Menus find the item under the pointer from where FLTK thinks each popup is, so follow the move.
++  // The requested top is one pixel above where it lands; see process_menu_or_tooltip().
++  Fl_Window *menu = window->fl_win;
++  if (menu->menu_window() && !Fl_Window_Driver::current_menu_button &&
++      !(Fl_Window_Driver::menu_title(menu) && Fl_Window_Driver::menu_bartitle(menu))) {
++    float f = Fl::screen_scale(menu->screen_num());
++    int dx = int((x - win_pos->x) / f), dy = menu->h() > HH ? 0 : int((y - win_pos->y - 1) / f);
++    if (dx || dy) {
++      menu->Fl_Widget::resize(menu->x() + dx, menu->y() + dy, menu->w(), menu->h());
++      win_pos->x = x;
++      if (dy) win_pos->y = y - 1;
++    }
++  }
+   if (Fl_Window_Driver::current_menu_button && !Fl_Window_Driver::menu_leftorigin(window->fl_win)) {
+     int X, Y;
+     Fl_Window_Driver::current_menu_button->top_window_offset(X, Y);
+@@ -1329,6 +1342,7 @@ bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_wi
+   struct xdg_positioner *positioner = xdg_wm_base_create_positioner(scr_driver->xdg_wm_base);
+   //xdg_positioner_get_version(positioner) <== gives 1 under Debian and Sway
+   int popup_x, popup_y;
++  bool submenu_flip = false;
+   if (Fl_Window_Driver::current_menu_button && !Fl_Window_Driver::menu_leftorigin(pWindow)) {
+     int X, Y;
+     Fl_Window_Driver::current_menu_button->top_window_offset(X, Y);
+@@ -1347,6 +1361,8 @@ bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_wi
+     popup_x = 0;
+     popup_y = Fl_Window_Driver::menu_title(pWindow)->h() * f;
+   } else {
++    // A submenu that would leave the display opens on the left of its menu instead of sliding over it.
++    submenu_flip = menu_origin && !Fl_Window_Driver::menu_title(pWindow) && pWindow->x() >= menu_origin->x() + menu_origin->w() - 1;
+     popup_x = pWindow->x() * f; popup_y = pWindow->y() * f;
+     if (popup_x + pWindow->w() * f < 0) popup_x = - pWindow->w() * f;
+     if (menu_origin) {
+@@ -1361,11 +1377,14 @@ bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_wi
+     }
+     if (parent_xid->kind == Fl_Wayland_Window_Driver::DECORATED && !origin_win->fullscreen_active())
+       libdecor_frame_translate_coordinate(parent_xid->frame, popup_x, popup_y, &popup_x, &popup_y);
+-    xdg_positioner_set_anchor_rect(positioner, popup_x, 0, 1, 1);
++    if (submenu_flip) // anchor to the whole parent menu, so a flip puts the submenu on its left side
++      xdg_positioner_set_anchor_rect(positioner, 0, 0, popup_x, 1);
++    else
++      xdg_positioner_set_anchor_rect(positioner, popup_x, 0, 1, 1);
+     popup_y++;
+   }
+   xdg_positioner_set_size(positioner, pWindow->w() * f , pWindow->h() * f );
+-  xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_BOTTOM_LEFT);
++  xdg_positioner_set_anchor(positioner, submenu_flip ? XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT : XDG_POSITIONER_ANCHOR_BOTTOM_LEFT);
+   xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+   // prevent menuwindow from expanding beyond display limits
+   int constraint = 0;
+@@ -1383,6 +1402,7 @@ bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_wi
+     if ((Fl_Window_Driver::menu_bartitle(pWindow) || Fl_Window_Driver::current_menu_button) && !Fl_Window_Driver::menu_leftorigin(pWindow)) {
+       constraint |= XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y;
+     }
++    if (submenu_flip) constraint |= XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X;
+     xdg_positioner_set_constraint_adjustment(positioner, constraint);
+   }
+   if (!(Fl_Window_Driver::menu_title(pWindow) && Fl_Window_Driver::menu_bartitle(pWindow))) {
+@@ -1673,6 +1693,28 @@ int Fl_Wayland_Window_Driver::set_cursor(Fl_Cursor c) {
+ }
+ 
+ 
++void fl_wl_move_resize(Fl_Window *win, int edge) {
++  struct wld_window *xid = fl_wl_xid(win);
++  if (!xid || xid->kind != Fl_Wayland_Window_Driver::DECORATED) return;
++  Fl_Wayland_Screen_Driver *scr_driver = (Fl_Wayland_Screen_Driver*)Fl::screen_driver();
++  if (edge) libdecor_frame_resize(xid->frame, scr_driver->seat->wl_seat, scr_driver->seat->serial,
++                                  (enum libdecor_resize_edge)edge);
++  else libdecor_frame_move(xid->frame, scr_driver->seat->wl_seat, scr_driver->seat->serial);
++  Fl::pushed(NULL); // the compositor has the pointer now and the release goes to it
++  Fl::e_state = 0;
++}
++
++
++void fl_wl_window_menu(Fl_Window *win) {
++  struct wld_window *xid = fl_wl_xid(win);
++  if (!xid || xid->kind != Fl_Wayland_Window_Driver::DECORATED) return;
++  Fl_Wayland_Screen_Driver *scr_driver = (Fl_Wayland_Screen_Driver*)Fl::screen_driver();
++  float f = Fl::screen_scale(win->screen_num());
++  libdecor_frame_show_window_menu(xid->frame, scr_driver->seat->wl_seat, scr_driver->seat->serial,
++                                  int(Fl::event_x() * f), int(Fl::event_y() * f));
++}
++
++
+ void Fl_Wayland_Window_Driver::use_border() {
+   if (!shown() || pWindow->parent()) return;
+   pWindow->wait_for_expose(); // useful for border(0) just after show()

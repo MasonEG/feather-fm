@@ -45,7 +45,8 @@ void fonts_set(const Fonts&);                                     // applies and
 void fonts_restore();                                             // back to the remembered choice
 std::string fonts_automatic(bool mono);                           // the name automatic stands for now
 std::vector<std::string> font_families(bool mono_only);           // installed, with Latin letters and usable by name, sorted
-void theme_zoom(int delta);   // font size 9..24, redraws all windows
+void theme_zoom(int delta);
+int scrollbar_w(); int scrollbars(); void scrollbars_set(int thin_normal_wide);   // width follows the text size   // font size 9..24, redraws all windows
 
 // ---------- config.cpp: ~/.config/feather-fm/config (key=value) ----------
 std::string cfg(const std::string& key, const std::string& def); void cfg_set(const std::string& key, const std::string& value); // saves debounced
@@ -104,6 +105,8 @@ public:
   void flash(const std::string& msg, bool error = false); // status line message
   int handle(int) override;
   struct Impl; std::unique_ptr<Impl> d;
+private:
+  bool on_edge_ = false;
 };
 
 // ---------- dialogs.cpp (all non-blocking unless noted) ----------

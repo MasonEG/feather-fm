@@ -34,7 +34,7 @@ bool is_full(archive* a) { int e = archive_errno(a); return e == ENOSPC || e == 
 
 // ===================================================================== compress
 struct Writer {
-  Ctx& c; archive* a; struct stat self{};
+  Ctx& c; archive* a; struct stat self{}; size_t written = 0;
   bool add(int dfd, const std::string& name, const std::string& path, const std::string& rel) {
     c.check(); c.current(path);
     struct stat st;
@@ -60,6 +60,7 @@ struct Writer {
     int r = archive_write_header(a, e.get());
     if (r == ARCHIVE_FATAL) throw Fatal{path + ": " + aerr(a)};
     if (r < ARCHIVE_WARN) { c.err(path, aerr(a)); return false; }
+    written++;
     bool ok = true;
     if (S_ISREG(st.st_mode)) {
       uint64_t left = uint64_t(st.st_size); char* b = c.buffer(256 * 1024);
@@ -141,7 +142,7 @@ void compress(Ctx& c, const std::vector<std::string>& src, const std::string& ra
   must(archive_write_open2(w.a, &w, nullptr, Aw::write, nullptr, nullptr));
   Writer wr{c, w.a, {}};
   if (fstat(f, &wr.self)) { c.err(out, errno); return; }
-  std::set<std::string> used; size_t added = 0;
+  std::set<std::string> used;
   for (auto& s : src) {
     c.check();
     std::string p = norm(s);
@@ -150,9 +151,9 @@ void compress(Ctx& c, const std::vector<std::string>& src, const std::string& ra
     std::string n = basename_of(p), rel = n;
     if (!pd || fstatat(pd, n.c_str(), &st, AT_SYMLINK_NOFOLLOW)) { c.err(p, kerr(errno)); continue; }
     for (int i = 1; !used.insert(rel).second; i++) rel = copy_name(n, S_ISDIR(st.st_mode), i);     // same name from two folders
-    wr.add(pd, n, p, rel); added++;
+    wr.add(pd, n, p, rel);
   }
-  if (!added) return;
+  if (!wr.written) return;                   // nothing could be read: no empty archive
   if (archive_write_close(w.a) < ARCHIVE_WARN) throw Fatal{out + ": " + aerr(w.a)};
   archive_write_free(w.a); w.a = nullptr;
   if (fsync(f)) { c.err(out, errno); return; }

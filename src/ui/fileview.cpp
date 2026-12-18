@@ -361,6 +361,7 @@ struct FileView::Impl {
     loading = dirty = partial = false;
     restore_cursor.clear(); restore_scroll = -1;
     layout();
+    v->redraw();                                                 // the old rows are gone: never leave them on screen
   }
   void open_place(const std::string& p) {
     leave();

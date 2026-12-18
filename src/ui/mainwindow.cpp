@@ -5,6 +5,7 @@
 #include <FL/fl_draw.H>
 #include <algorithm>
 #include <malloc.h>
+#include <FL/platform.H>
 
 namespace tk::ui {
 namespace {
@@ -47,7 +48,7 @@ struct MainWindow::Impl {
   std::vector<std::string> closed;
   double split = 0.5; int side_w = 0, prev_w = 0, laid_size = 0;
   std::string msg; bool msg_err = false, closing = false, pending = false;
-  Space space; std::string space_path, shown, git_path; double git_at = 0;
+  Space space; std::string space_path, shown;
   explicit Impl(MainWindow* win) : w(win) {}
 
   Pane& pane() { return *panes[(size_t)focus]; }
@@ -61,7 +62,7 @@ struct MainWindow::Impl {
   void relayout() { layout(); root->redraw(); schedule(); }
   void schedule() { if (!pending) { pending = true; Fl::add_timeout(0.015, do_refresh, this); } }
   void refresh();
-  void ask_space(const std::string& path), ask_git();
+  void ask_space(const std::string& path);
   void show_side(bool on), show_prev(bool on);
   void save_layout();
   static void clear_msg(void* v) { auto* d = static_cast<Impl*>(v); d->msg.clear(); d->status->redraw(); }
@@ -78,7 +79,7 @@ public:
 private:
   int cell() const { return std::max(40, std::min(w() / std::max<int>(1, (int)p_.tabs.size()), 28 * theme.size * 6 / 10)); }
   int at(int mx) const { int i = (mx - x()) / cell(); return mx >= x() && i < (int)p_.tabs.size() ? i : -1; }
-  bool on_x(int i) const { return Fl::event_x() > x() + (i + 1) * cell() - 16; }
+  bool on_x(int i) const { return Fl::event_x() > x() + (i + 1) * cell() - 22; }
   void draw() override {
     fl_push_clip(x(), y(), w(), h());
     fl_color(theme.panel); fl_rectf(x(), y(), w(), h());
@@ -89,8 +90,8 @@ private:
       fill_box(tx, y(), c - 1, h(), on ? theme.bg : theme.header_bg); if (theme.radius && on) fill_box(tx, y() + h() / 2, c - 1, h() - h() / 2, theme.bg, 0);
       if (on && !theme.radius) fill_box(tx, y(), c - 1, 2, theme.accent, 0);
       if (i == drop_) line_box(tx, y(), c - 1, h(), theme.accent);
-      draw_str(p_.tabs[(size_t)i].v->title(), tx + 5, y() + 1, c - 24, h() - 1, on ? theme.text : theme.dim);
-      draw_str("x", tx + c - 15, y() + 1, 12, h() - 1, theme.dim, Al::Center);
+      draw_str(p_.tabs[(size_t)i].v->title(), tx + 5, y() + 1, c - 28, h() - 1, on ? theme.text : theme.dim);
+      draw_str("x", tx + c - 20, y(), 12, h() - 2, theme.dim, Al::Center);   // clear of the corner
     }
     fl_pop_clip();
   }
@@ -106,9 +107,15 @@ private:
         else { d_.activate(p_, i); drag_ = i; }
         return 1;
       case FL_DRAG:
-        if (drag_ >= 0 && i >= 0 && i != drag_) { std::swap(p_.tabs[(size_t)i], p_.tabs[(size_t)drag_]); p_.cur = drag_ = i; redraw(); }
+        if (drag_ < 0) return 1;
+        if (torn_off() != tearing_) { tearing_ = !tearing_; if (window()) window()->cursor(tearing_ ? FL_CURSOR_MOVE : FL_CURSOR_DEFAULT); }
+        if (!tearing_ && i >= 0 && i != drag_) { std::swap(p_.tabs[(size_t)i], p_.tabs[(size_t)drag_]); p_.cur = drag_ = i; redraw(); }
         return 1;
-      case FL_RELEASE: drag_ = -1; return 1;
+      case FL_RELEASE: {
+        const int t = drag_; const bool off = tearing_; drag_ = -1; tearing_ = false;
+        if (off) { if (window()) window()->cursor(FL_CURSOR_DEFAULT); tear_off(t); }
+        return 1;
+      }
       case FL_MOUSEWHEEL: if (Fl::event_dy()) { int n = (int)p_.tabs.size(); d_.activate(p_, (p_.cur + (Fl::event_dy() > 0 ? 1 : n - 1)) % n); } return 1;
       case FL_DND_ENTER: case FL_DND_DRAG: { int t = i >= 0 && folder_like(*p_.tabs[(size_t)i].v) ? i : -1; if (t != drop_) { drop_ = t; redraw(); } return 1; }
       case FL_DND_LEAVE: drop_ = -1; redraw(); return 1;
@@ -129,7 +136,21 @@ private:
     const Fl_Menu_Item* r = m->popup(Fl::event_x(), Fl::event_y(), nullptr, nullptr, menu_look());
     if (MainWindow* w = ref(); r && w) run_action(*w, id[r - m]);
   }
-  Impl& d_; Pane& p_; int drag_ = -1, drop_ = -1;
+  // A tab dragged well away from the strip becomes a window of its own.
+  bool torn_off() const {
+    if ((size_t)drag_ >= p_.tabs.size() || p_.tabs.size() < 2 || p_.tabs[(size_t)drag_].v->source() == FileView::Source::Search) return false;   // results cannot move
+    const int my = Fl::event_y(), m = 3 * h(); return my < y() - m || my > y() + h() + m || Fl::event_x() < x() - m || Fl::event_x() > x() + w() + m; }
+  void tear_off(int i) {
+    if (i < 0 || i >= (int)p_.tabs.size() || p_.tabs.size() < 2) return;
+    FileView* v = p_.tabs[(size_t)i].v;
+    const std::string path = v->path(); const auto sel = v->selected_paths(); const ViewMode mode = v->mode();
+    const size_t before = d_.closed.size();
+    d_.close_tab(p_, i);
+    if (d_.closed.size() > before || (before == 20 && d_.closed.back() == path)) d_.closed.pop_back();   // moved, not closed
+    MainWindow* n = MainWindow::open(path, sel);
+    n->view().set_mode(mode);
+  }
+  Impl& d_; Pane& p_; int drag_ = -1, drop_ = -1; bool tearing_ = false;
 };
 
 // ---------- status line ----------
@@ -291,15 +312,6 @@ void Impl::ask_space(const std::string& path) {
   space_path = path;
   disk_space(path, [ref = weak_ref(w), path](Space s) { if (auto* w = ref(); w && w->d->space_path == path) { w->d->space = s; w->d->status->redraw(); } });
 }
-// Looks again at most once a second, so a branch changed in a terminal shows soon without work on every click.
-void Impl::ask_git() {
-  std::string at = w->view().path(); if (at.empty() || at[0] != '/') at.clear();
-  const double now = (double)g_get_monotonic_time() / 1e6;
-  if (at == git_path && now - git_at < 1) return;
-  git_path = at; git_at = now;
-  if (at.empty()) bar->set_git({});
-  else git_head(at, [ref = weak_ref(w), at](GitHead h) { if (auto* w = ref(); w && w->d->git_path == at) w->d->bar->set_git(h); });
-}
 void Impl::do_preview(void* v) {
   auto* d = static_cast<Impl*>(v);
   if (!d->prev) return;
@@ -321,7 +333,6 @@ void Impl::refresh() {
   status->redraw();
   std::string at = !v.path().empty() && v.path()[0] == '/' ? v.path() : home_dir();
   if (at != space_path) { space = {}; ask_space(at); }
-  ask_git();
   if (prev) { Fl::remove_timeout(do_preview, this); Fl::add_timeout(0.12, do_preview, this); }
 }
 void Impl::show_side(bool on) {
@@ -390,6 +401,7 @@ MainWindow* MainWindow::open(const std::string& path, const std::vector<std::str
   auto* w = new MainWindow(path);
   if (cfg("win.max", "0") == "1") w->maximize();
   w->show();
+  if (titlebar_on()) w->border(0);         // after show: the desktop's frame stays, only hidden
   if (!select.empty()) w->view().select_paths(select);
   w->view().take_focus();
   last_active = w;
@@ -422,8 +434,30 @@ void MainWindow::flash(const std::string& m, bool err) {
   d->msg = m; d->msg_err = err; d->status->redraw();
   Fl::remove_timeout(Impl::clear_msg, d.get()); Fl::add_timeout(err ? 10 : 4, Impl::clear_msg, d.get());
 }
+// With our own title bar the window edges resize it. Thin, so the scrollbars at the edge stay usable.
+static int edge_at(MainWindow& w, int x, int y) {
+  if (!titlebar_on() || w.maximize_active() || w.fullscreen_active()) return 0;
+  const int b = 3, c = 12;
+  const bool l = x < b, r = x >= w.w() - b, t = y < b, bo = y >= w.h() - b;
+  const bool cl = x < c, cr = x >= w.w() - c, ct = y < c, cb = y >= w.h() - c;
+  if ((t && cl) || (l && ct)) return 4;
+  if ((t && cr) || (r && ct)) return 7;
+  if ((bo && cl) || (l && cb)) return 5;
+  if ((bo && cr) || (r && cb)) return 8;
+  return t ? 1 : bo ? 2 : l ? 3 : r ? 6 : 0;
+}
 int MainWindow::handle(int e) {
   if (e == FL_FOCUS) { last_active = this; d->schedule(); }
+  if (e == FL_LEAVE && on_edge_) { on_edge_ = false; cursor(FL_CURSOR_DEFAULT); }
+  if ((e == FL_MOVE || e == FL_ENTER || e == FL_PUSH) && !d->bar->over_controls(Fl::event_x(), Fl::event_y())) {
+    static const Fl_Cursor cur[] = {FL_CURSOR_DEFAULT, FL_CURSOR_NS, FL_CURSOR_NS, FL_CURSOR_WE, FL_CURSOR_NWSE, FL_CURSOR_NESW, FL_CURSOR_WE, FL_CURSOR_NESW, FL_CURSOR_NWSE};
+    const int edge = edge_at(*this, Fl::event_x(), Fl::event_y());
+    if (edge) {
+      if (e == FL_PUSH && Fl::event_button() == FL_LEFT_MOUSE) window_resize(*this, edge); else cursor(cur[edge]);
+      on_edge_ = true; return 1;
+    }
+    if (on_edge_) { on_edge_ = false; cursor(FL_CURSOR_DEFAULT); }
+  }
   int r = Fl_Double_Window::handle(e);
   if (r || (e != FL_KEYBOARD && e != FL_SHORTCUT)) return r;
   // FLTK also offers unhandled keys to the window under the mouse. Only act on our own keys, or a
@@ -431,6 +465,45 @@ int MainWindow::handle(int e) {
   if (Fl::focus() ? !contains(Fl::focus()) : (Fl::first_window() != this || Fl::modal())) return 0;
   if (Fl::event_key() == FL_Escape) { mw_escape(*this); return 1; }   // FLTK would close the window
   return dispatch_key(*this) ? 1 : 0;
+}
+
+// ---------- title bar ----------
+namespace { bool g_titlebar = false, g_titlebar_read = false; }
+bool titlebar_possible() {
+#if FLTK_USE_WAYLAND
+  return fl_wl_display() != nullptr;
+#else
+  return false;
+#endif
+}
+bool titlebar_on() {
+  if (!g_titlebar_read) { g_titlebar_read = true; g_titlebar = cfg("own_titlebar", "0") == "1"; }
+  return g_titlebar && titlebar_possible();
+}
+void titlebar_set(bool on) {
+  g_titlebar_read = true; g_titlebar = on; cfg_set("own_titlebar", on ? "1" : "0");
+  for (auto* w : windows()) { w->border(!titlebar_on()); w->d->relayout(); }
+}
+void window_move(MainWindow& w) {
+#if FLTK_USE_WAYLAND
+  if (titlebar_on()) fl_wl_move_resize(&w, 0);
+#else
+  (void)w;
+#endif
+}
+void window_resize(MainWindow& w, int edge) {
+#if FLTK_USE_WAYLAND
+  if (titlebar_on()) fl_wl_move_resize(&w, edge);
+#else
+  (void)w; (void)edge;
+#endif
+}
+void window_menu(MainWindow& w) {
+#if FLTK_USE_WAYLAND
+  if (titlebar_on()) fl_wl_window_menu(&w);
+#else
+  (void)w;
+#endif
 }
 
 // ---------- shared window helpers ----------
@@ -451,7 +524,6 @@ void mw_escape(MainWindow& w) {
   else { w.view().select_none(); if (!w.d->msg.empty()) Impl::clear_msg(w.d.get()); }
   w.view().take_focus();
 }
-void mw_git_changed() { for (auto* w : windows()) { w->d->git_at = 0; w->d->schedule(); } }
 void mw_focus_sidebar(MainWindow& w) { if (!w.d->side) w.toggle_sidebar(); w.d->side->focus_list(); }
 void mw_ops_changed(const OpStatus* ended) {
   for (auto* w : windows()) { w->d->status->redraw(); if (ended) w->d->ask_space(w->d->space_path.empty() ? home_dir() : w->d->space_path); }

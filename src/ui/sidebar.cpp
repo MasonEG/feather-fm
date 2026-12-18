@@ -11,6 +11,14 @@ std::vector<Sidebar*> bars;
 std::map<std::string, Space>& spaces() { static auto* m = new std::map<std::string, Space>; return *m; }
 std::string target(const Place& p) { return p.kind == PlaceKind::Trash ? "trash:" : p.path; }
 bool is_volume(const Place& p) { return p.kind == PlaceKind::Volume || p.kind == PlaceKind::Network; }
+// Collapsed sections, by heading, shared by every window and remembered.
+std::vector<std::string> collapsed() {
+  std::vector<std::string> v; std::string s = cfg("sidebar.collapsed", "");
+  for (size_t i = 0; i < s.size();) { size_t e = s.find(',', i); if (e == std::string::npos) e = s.size(); if (e > i) v.push_back(s.substr(i, e - i)); i = e + 1; }
+  return v;
+}
+bool is_collapsed(const std::string& h) { auto v = collapsed(); return std::find(v.begin(), v.end(), h) != v.end(); }
+int gap() { return theme.row_h / 2; }      // space above each section but the first
 }
 
 Sidebar::Sidebar(MainWindow& win, int x, int y, int w, int h) : Fl_Widget(x, y, w, h), win_(win) { bars.push_back(this); rebuild(); }
@@ -30,10 +38,12 @@ void Sidebar::refresh_space() {
 }
 
 void Sidebar::rebuild() {
+  Row was; const bool had = key_ >= 0 && key_ < (int)rows_.size(); if (had) was = rows_[(size_t)key_];
   rows_.clear(); hover_ = key_ = drop_ = -1;
   auto all = places();
-  auto head = [&](const char* t) { Row r; r.header = true; r.label = t; rows_.push_back(r); };
-  auto add = [&](const Place& p) { Row r; r.label = p.label; r.place = p; rows_.push_back(r); };
+  bool hide = false;
+  auto head = [&](const char* t) { Row r; r.header = true; r.label = t; rows_.push_back(r); hide = is_collapsed(t); };
+  auto add = [&](const Place& p) { if (hide) return; Row r; r.label = p.label; r.place = p; rows_.push_back(r); };
   auto kind = [&](std::initializer_list<PlaceKind> ks) {
     for (auto& p : all) if (std::find(ks.begin(), ks.end(), p.kind) != ks.end()) add(p);
   };
@@ -44,34 +54,75 @@ void Sidebar::rebuild() {
   bool trash = false; for (auto& p : all) trash |= p.kind == PlaceKind::Trash;
   if (trash) kind({PlaceKind::Trash}); else add(Place{PlaceKind::Trash, "Trash", "trash:", ""});
   head("BOOKMARKS");
+  size_t before = rows_.size();
   kind({PlaceKind::Bookmark});
+  if (rows_.size() == before && !hide) { Row r; r.hint = true; r.label = "Ctrl+D or drop a folder here"; rows_.push_back(r); }
   head("DEVICES");
   kind({PlaceKind::Root, PlaceKind::Volume});
   head("NETWORK");
   kind({PlaceKind::Network});
-  { Row r; r.label = "Connect..."; r.place = Place{PlaceKind::Network, "Connect...", "", ""}; rows_.push_back(r); }
+  add(Place{PlaceKind::Network, "Connect...", "", ""});
+  if (had) for (int k = 0; k < (int)rows_.size() && key_ < 0; ++k) {   // keep the keyboard's place
+    const Row& r = rows_[(size_t)k];
+    if (r.header == was.header && r.hint == was.hint && r.label == was.label && r.place.path == was.place.path && r.place.id == was.place.id) key_ = k;
+  }
+  place_rows();
   clamp(); redraw();
 }
+void Sidebar::place_rows() {               // again whenever the text size changes
+  laid_h_ = theme.row_h; int yy = 0;
+  for (size_t i = 0; i < rows_.size(); ++i) {
+    if (rows_[i].header && i) yy += gap();
+    rows_[i].y = yy; rows_[i].h = rows_[i].header ? theme.row_h + 2 : theme.row_h; yy += rows_[i].h;
+  }
+}
+int Sidebar::content_h() const { return rows_.empty() ? 0 : rows_.back().y + rows_.back().h; }
+void Sidebar::reveal(int i) {
+  if (i < 0 || i >= (int)rows_.size()) return;
+  if (rows_[i].y < top_) top_ = rows_[i].y;
+  else if (rows_[i].y + rows_[i].h > top_ + h()) top_ = rows_[i].y + rows_[i].h - h();
+}
+void Sidebar::toggle(int i) {
+  const std::string l = rows_[i].label; auto v = collapsed();
+  auto it = std::find(v.begin(), v.end(), l);
+  if (it != v.end()) v.erase(it); else v.push_back(l);
+  std::string s; for (auto& c : v) s += (s.empty() ? "" : ",") + c;
+  cfg_set("sidebar.collapsed", s);
+  for (auto* b : bars) b->rebuild();
+  for (int k = 0; k < (int)rows_.size(); ++k) if (rows_[k].header && rows_[k].label == l) key_ = k;   // rebuild forgot it
+}
 void Sidebar::set_current(const std::string& p) { if (p != cur_) { cur_ = p; redraw(); } }
-void Sidebar::clamp() { top_ = std::max(0, std::min(top_, (int)rows_.size() * theme.row_h - h())); }
-int Sidebar::row_at(int yy) const { int i = (yy - y() + top_) / theme.row_h; return yy >= y() && i >= 0 && i < (int)rows_.size() ? i : -1; }
+void Sidebar::clamp() { top_ = std::max(0, std::min(top_, content_h() - h())); }
+int Sidebar::row_at(int yy) const {
+  const int at = yy - y() + top_;
+  if (yy < y()) return -1;
+  for (int i = 0; i < (int)rows_.size(); ++i) if (at >= rows_[i].y && at < rows_[i].y + rows_[i].h) return i;
+  return -1;
+}
 
 void Sidebar::draw() {
+  if (laid_h_ != theme.row_h) place_rows();
   clamp();
   fl_push_clip(x(), y(), w(), h());
   fl_color(theme.panel); fl_rectf(x(), y(), w(), h());
   fl_font(theme.font, theme.size);
-  int ch = std::max(5, str_w("0")), rh = theme.row_h;
-  for (int i = top_ / rh; i < (int)rows_.size(); ++i) {
-    int ry = y() - top_ + i * rh;
+  int ch = std::max(5, str_w("0"));
+  for (int i = 0; i < (int)rows_.size(); ++i) {
+    Row& r = rows_[i]; const int ry = y() - top_ + r.y, rh = r.h;
+    if (ry + rh <= y()) continue;
     if (ry >= y() + h()) break;
-    Row& r = rows_[i];
-    if (r.header) {
+    if (r.header) {                        // a disclosure arrow, then the heading; the whole row folds the section
+      const bool shut = is_collapsed(r.label), hot = i == hover_ || (i == key_ && Fl::focus() == this);
       theme.radius ? fill_box(x() + 2, ry + 1, w() - 4, rh - 2, theme.section) : fill_box(x(), ry, w(), rh, theme.section);
-      draw_str(cap(r.label), x() + (theme.radius ? 8 : 4), ry, w() - 12, rh, i == drop_ ? theme.good : theme.heading);
-      if (theme.lines) { fl_color(theme.grid); fl_xyline(x(), ry + rh - 1, x() + w() - 1); }
+      const int ax = x() + (theme.radius ? 8 : 5), ay = ry + rh / 2, s = std::max(3, theme.size / 4);
+      fl_color(hot ? theme.accent : theme.dim);
+      if (shut) fl_polygon(ax, ay - s, ax + s, ay, ax, ay + s); else fl_polygon(ax - 1, ay - s / 2, ax + 2 * s - 1, ay - s / 2, ax + s - 1, ay + s / 2 + 1);
+      draw_str(cap(r.label), ax + 2 * s + 4, ry, w() - 2 * s - 16, rh, i == drop_ ? theme.good : theme.heading);
+      if (theme.lines || !theme.radius) { fl_color(theme.grid); fl_xyline(x(), ry + rh - 1, x() + w() - 1); }
+      if (i == key_ && Fl::focus() == this) line_box(x(), ry, w(), rh, theme.accent);
       continue;
     }
+    if (r.hint) { draw_str(r.label, x() + 8, ry, w() - 12, rh, theme.faint); continue; }
     const Place& p = r.place; bool cur = !cur_.empty() && target(p) == cur_ && p.mounted;
     if (cur) fill_row(x(), ry, w(), rh, theme.sel_bg);
     else if (i == hover_) fill_row(x(), ry, w(), rh, theme.section);
@@ -93,7 +144,7 @@ void Sidebar::draw() {
 
 void Sidebar::focus_list() {
   want_focus_ = true; take_focus(); want_focus_ = false;
-  if (key_ < 0) for (int i = 0; i < (int)rows_.size() && key_ < 0; ++i) if (!rows_[i].header) key_ = i;
+  if (key_ < 0) for (int i = 0; i < (int)rows_.size() && key_ < 0; ++i) if (!rows_[i].header && !rows_[i].hint) key_ = i;
   redraw();
 }
 void Sidebar::open(int i, bool new_tab) {
@@ -124,8 +175,23 @@ bool Sidebar::on_eject(int i) const {
   return i >= 0 && !rows_[i].header && rows_[i].place.mounted && rows_[i].place.can_eject && Fl::event_x() > x() + w() - 4 - 3 * std::max(5, theme.size * 6 / 10);
 }
 
+void Sidebar::header_menu(int i) {
+  const bool marks = rows_[i].label == "BOOKMARKS", shut = is_collapsed(rows_[i].label);
+  const std::string here = win_.view().path(); const bool can = marks && !here.empty() && here[0] == '/';
+  Fl_Menu_Item m[3] = {};
+  m[0].text = shut ? "Expand" : "Collapse"; m[1].text = "Bookmark this folder"; if (!can) m[1].flags = FL_MENU_INACTIVE;
+  for (int k = 0; k < (marks ? 2 : 1); ++k) { m[k].labelfont_ = theme.font; m[k].labelsize_ = theme.size; m[k].labelcolor_ = theme.menu_fg; }
+  if (!marks) m[1] = Fl_Menu_Item{};
+  auto ref = weak_ref(this); auto wref = weak_ref(&win_); const std::string label = rows_[i].label;
+  const Fl_Menu_Item* r = m->popup(Fl::event_x(), Fl::event_y(), nullptr, nullptr, menu_look());
+  Sidebar* self = ref(); MainWindow* w = wref();
+  if (!r || !self || !w) return;
+  if (r == m + 1) { run_action(*w, "bookmark"); return; }
+  for (int k = 0; k < (int)self->rows_.size(); ++k) if (self->rows_[k].header && self->rows_[k].label == label) { self->toggle(k); break; }
+}
 void Sidebar::menu(int i) {
-  if (i < 0 || rows_[i].header) return;
+  if (i < 0 || rows_[i].hint) return;
+  if (rows_[i].header) { header_menu(i); return; }
   Place p = rows_[i].place; bool trash = p.kind == PlaceKind::Trash, vol = is_volume(p) && !p.id.empty(), real = p.mounted && !p.path.empty() && p.path[0] == '/';
   enum { Open = 1, Tab, Win, Mount, Unmount, Remove, Empty, Props };
   std::vector<Fl_Menu_Item> m;
@@ -161,7 +227,7 @@ void Sidebar::menu(int i) {
 void Sidebar::drop(int i, const std::string& text) {
   auto paths = uris_to_paths(text);
   if (paths.empty()) return;
-  if (rows_[i].header) {                   // the BOOKMARKS heading: add folders
+  if (rows_[i].header || rows_[i].hint) {  // the BOOKMARKS heading or its hint: add folders
     bg([paths] { for (auto& p : paths) { struct stat st; if (stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) post([p] { add_bookmark(p); }); } });
     return;
   }
@@ -179,6 +245,7 @@ void Sidebar::drop(int i, const std::string& text) {
 }
 
 int Sidebar::handle(int e) {
+  if (laid_h_ != theme.row_h) place_rows();
   switch (e) {
     case FL_ENTER: case FL_MOVE: { int i = row_at(Fl::event_y()); if (i != hover_) { hover_ = i; redraw(); } return 1; }
     case FL_LEAVE: hover_ = -1; redraw(); return 1;
@@ -187,8 +254,9 @@ int Sidebar::handle(int e) {
     case FL_MOUSEWHEEL: if (!Fl::event_dy()) return 0; top_ += Fl::event_dy() * theme.row_h * 2; clamp(); redraw(); return 1;
     case FL_PUSH: {
       int i = row_at(Fl::event_y());
-      if (i < 0 || rows_[i].header) return 1;
+      if (i < 0 || rows_[i].hint) return 1;
       if (Fl::event_button() == FL_RIGHT_MOUSE) menu(i);
+      else if (rows_[i].header) { if (Fl::event_button() == FL_LEFT_MOUSE) toggle(i); }
       else if (Fl::event_button() == FL_MIDDLE_MOUSE) open(i, true);
       else if (on_eject(i)) eject(i);
       else open(i, Fl::event_ctrl() != 0);
@@ -197,11 +265,17 @@ int Sidebar::handle(int e) {
     case FL_KEYBOARD: {
       int k = Fl::event_key(), d = k == FL_Down ? 1 : k == FL_Up ? -1 : 0;
       if (d) {
-        for (int i = key_ + d; i >= 0 && i < (int)rows_.size(); i += d) if (!rows_[i].header) { key_ = i; break; }
-        int ry = key_ * theme.row_h; if (ry < top_) top_ = ry; if (ry + theme.row_h > top_ + h()) top_ = ry + theme.row_h - h();
-        redraw(); return 1;
+        for (int i = key_ + d; i >= 0 && i < (int)rows_.size(); i += d) if (!rows_[i].hint) { key_ = i; break; }
+        reveal(key_); redraw(); return 1;
       }
       if (key_ < 0 || key_ >= (int)rows_.size()) return 0;
+      if (rows_[key_].header) {
+        const bool shut = is_collapsed(rows_[key_].label);
+        if (k == FL_Enter || k == FL_KP_Enter || k == ' ' || (k == FL_Left && !shut) || (k == FL_Right && shut)) { toggle(key_); reveal(key_); redraw(); return 1; }
+        if (k == FL_Menu) { menu(key_); return 1; }
+        if (k == FL_Escape) { win_.view().take_focus(); return 1; }
+        return 0;
+      }
       if (k == FL_Enter || k == FL_KP_Enter) { open(key_, Fl::event_ctrl() != 0); return 1; }
       if (k == FL_Menu) { menu(key_); return 1; }
       if (k == FL_Delete) { if (rows_[key_].place.kind == PlaceKind::Bookmark) remove_bookmark(rows_[key_].place.path); return 1; }
@@ -210,7 +284,7 @@ int Sidebar::handle(int e) {
     }
     case FL_DND_ENTER: case FL_DND_DRAG: {
       int i = row_at(Fl::event_y());
-      bool ok = i >= 0 && (rows_[i].header ? rows_[i].label == "BOOKMARKS" : rows_[i].place.mounted && (rows_[i].place.kind == PlaceKind::Trash || (!rows_[i].place.path.empty() && rows_[i].place.path[0] == '/')));
+      bool ok = i >= 0 && (rows_[i].header || rows_[i].hint ? rows_[i].label == "BOOKMARKS" || rows_[i].hint : rows_[i].place.mounted && (rows_[i].place.kind == PlaceKind::Trash || (!rows_[i].place.path.empty() && rows_[i].place.path[0] == '/')));
       int n = ok ? i : -1; if (n != drop_) { drop_ = n; redraw(); }
       return 1;                            // keep receiving drag events over invalid rows too
     }

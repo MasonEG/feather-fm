@@ -194,7 +194,8 @@ void ListBox::draw() {
   fl_color(theme.bg); fl_rectf(x(), y(), w(), h());
   fl_push_clip(x(), y(), w(), h());
   fl_font(theme.font, theme.size);
-  bool bar = n_ > rows(); int rw = w() - 2 - (bar ? 7 : 0);
+  const int bw = std::max(7, scrollbar_w() * 2 / 3);
+  bool bar = n_ > rows(); int rw = w() - 2 - (bar ? bw : 0);
   clamp();
   for (int i = top_; i < n_ && i <= top_ + rows(); ++i) {
     int ry = y() + 1 + (i - top_) * theme.row_h; bool s = i == sel_;
@@ -204,8 +205,8 @@ void ListBox::draw() {
   }
   if (bar) {
     int th = std::max(12, (h() - 2) * rows() / n_), ty = y() + 1 + (int)((int64_t)(h() - 2 - th) * top_ / std::max(1, n_ - rows()));
-    fl_color(theme.panel); fl_rectf(x() + w() - 8, y() + 1, 7, h() - 2);
-    fill_box(x() + w() - 7, ty, 5, th, theme.scroll, theme.radius ? 2 : 0);
+    fl_color(theme.panel); fl_rectf(x() + w() - 1 - bw, y() + 1, bw, h() - 2);
+    fill_box(x() + w() - bw, ty, bw - 2, th, theme.scroll, theme.radius ? 2 : 0);
   }
   line_box(x(), y(), w(), h(), Fl::focus() == this ? theme.accent : theme.outline, 0);
   fl_pop_clip();
@@ -218,7 +219,7 @@ int ListBox::handle(int e) {
     case FL_PUSH: case FL_DRAG: {
       if (e == FL_PUSH) {
         if (takes_focus) Fl::focus(this);
-        drag_ = n_ > rows() && Fl::event_x() >= x() + w() - 9;
+        drag_ = n_ > rows() && Fl::event_x() >= x() + w() - 3 - std::max(7, scrollbar_w() * 2 / 3);
       }
       if (drag_) { top_ = (int)((int64_t)(Fl::event_y() - y()) * n_ / std::max(1, h())) - rows() / 2; clamp(); redraw(); return 1; }
       if (e == FL_DRAG) return 1;

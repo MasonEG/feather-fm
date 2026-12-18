@@ -139,12 +139,15 @@ bool rd::fill_entry(int dfd, const char* name, unsigned char dtype, Entry& e) {
     char buf[PATH_MAX];
     ssize_t n = readlinkat(dfd, name, buf, sizeof buf - 1);
     if (n > 0 && buf[0] == '/') {
-      // A link straight to a network mount: never touch the server just to show it.
+      // A link to a network mount, or into one: never touch the server just to show it.
       std::string target(buf, size_t(n));
       while (target.size() > 1 && target.back() == '/') target.pop_back();
-      if (net_mount_of(target, net_mounts()) == target) {
+      const std::string mount = net_mount_of(target, net_mounts());
+      if (!mount.empty()) {
         e.kind = Kind::Link;
-        e.link_to_dir = true;
+        // Deeper in, only the server knows whether it is a folder; a name without an extension most likely is.
+        const size_t slash = target.rfind('/'), dot = target.rfind('.');
+        e.link_to_dir = mount == target || dot == std::string::npos || dot <= slash + 1;
         return true;
       }
     }
