@@ -1,4 +1,29 @@
-# feather-fm
+<p align="center">
+  <img src="data/icons/feather-fm.svg" alt="feather-fm logo: a feather shaped like an antenna, broadcasting" width="128">
+</p>
+
+<h1 align="center">feather-fm</h1>
+
+<p align="center">
+  <b>A dense, low-memory file manager for Linux.</b><br>
+  Five windows in about 37 MB. Tight rows, no icons, 19 themes.
+</p>
+
+<p align="center">
+  <a href="https://github.com/MasonEG/feather-fm/actions/workflows/build.yml"><img src="https://github.com/MasonEG/feather-fm/actions/workflows/build.yml/badge.svg" alt="build"></a>
+  <img src="https://img.shields.io/badge/platform-Linux-2b2b2b?logo=linux&logoColor=white" alt="Linux">
+  <img src="https://img.shields.io/badge/Wayland%20%2B%20X11-native-2b2b2b" alt="Wayland and X11">
+  <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white" alt="C++20">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0">
+</p>
+
+<p align="center">
+  <a href="#download"><b>Download</b></a> ·
+  <a href="#highlights"><b>Highlights</b></a> ·
+  <a href="#shortcuts"><b>Shortcuts</b></a> ·
+  <a href="docs/theming.md"><b>Theming</b></a> ·
+  <a href="#build"><b>Build</b></a>
+</p>
 
 A dense, low-memory file manager for Linux. I made this because I was tired of memory consumption from Cosmic Files and Nautilus, and didn't find a low memory alternative that met my aesthetic opinions. Meant to be highly customizable and has more features than most stock file managers. I made this entirely with Claude code. For theming see docs/theming.md.
 All windows share one process, so another window costs little. C++20, FLTK 1.4, GIO.
@@ -10,6 +35,20 @@ All windows share one process, so another window costs little. C++20, FLTK 1.4, 
 | ![feather-fm in the Bloomberg theme](docs/images/theme-bloomberg.png) | ![feather-fm in the Phosphor theme](docs/images/theme-phosphor.png) |
 
 These show test files in split view; Menu > View > Theme (Ctrl+Shift+Y) has the other themes.
+
+## Highlights
+
+<table>
+  <tr><td>🪶 <b>Light</b></td><td>One shared process for every window: five windows use about 37 MB on Wayland.</td></tr>
+  <tr><td>🗂️ <b>Tabs and split view</b></td><td>Two panes, tabs in each, and you can drag a tab out to make a new window.</td></tr>
+  <tr><td>⌨️ <b>Keyboard first</b></td><td>A command palette, a breadcrumb path bar you can type into, and shortcuts for everything.</td></tr>
+  <tr><td>🎨 <b>19 themes</b></td><td>Blender, Bloomberg terminal, phosphor CRT, Mac OS 9, Aqua, Windows 95, BeOS, Amiga, Swing, Synthwave… or <a href="docs/theming.md">write your own</a>.</td></tr>
+  <tr><td>📌 <b>Dividers</b></td><td>Group sidebar places into Places, Bookmarks and folders of your own, in any order.</td></tr>
+  <tr><td>🌿 <b>Git built in</b></td><td>Status, diff, commit, pull and push from the menu, for the folder you're in.</td></tr>
+  <tr><td>🔍 <b>Search and previews</b></td><td>Filter as you type, search names or contents below a folder, and preview files beside the list.</td></tr>
+  <tr><td>↩️ <b>Undo</b></td><td>Copy, move, rename and trash run in the background and can be undone.</td></tr>
+  <tr><td>📦 <b>Archives and remote places</b></td><td>Make and extract .zip, .tar.* and .7z, and open network shares and devices through GVfs.</td></tr>
+</table>
 
 ## Download
 
