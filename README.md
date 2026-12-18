@@ -1,6 +1,6 @@
 # feather-fm
 
-A dense, low-memory file manager for Linux: tight rows, no icons, and switchable themes (Blender-style by default). See docs/theming.md.
+A dense, low-memory file manager for Linux. I made this because I was tired of memory consumption from Cosmic Files and Nautilus, and didn't find a low memory alternative that met my aesthetic opinions. Meant to be highly customizable and has more features than most stock file managers. I made this entirely with Claude code. For theming see docs/theming.md.
 All windows share one process, so another window costs little. C++20, FLTK 1.4, GIO.
 
 ## Build
