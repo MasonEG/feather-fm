@@ -63,8 +63,8 @@ static const char* mode_name(CommandBar::Mode m, bool content) {
 }
 void CommandBar::resize(int X, int Y, int W, int H) {
   Fl_Widget::resize(X, Y, W, H);
-  int l = nav_w() + label_w();
-  in_->resize(X + l, Y + 1, std::max(20, W - l - menu_w() - ctl_w()), H - 2);
+  int l = menu_w() + nav_w() + label_w();
+  in_->resize(X + l, Y + 1, std::max(20, W - l - ctl_w()), H - 2);
   if (popup()) place_popup();
 }
 void CommandBar::place_popup() {
@@ -84,21 +84,22 @@ void CommandBar::draw() {
   fl_color(theme.header_bg); fl_rectf(x(), y(), w(), h());
   fl_font(theme.font, theme.size);
   int c = cw(); FileView& v = win_.view();
-  draw_str("<", x(), y(), 3 * c, h(), v.can_back() ? theme.heading : theme.faint, Al::Center);
-  draw_str(">", x() + 3 * c, y(), 3 * c, h(), v.can_forward() ? theme.heading : theme.faint, Al::Center);
-  draw_str("^", x() + 6 * c, y(), 3 * c, h(), path_ != "/" ? theme.heading : theme.faint, Al::Center);
+  const int nx = x() + menu_w();                 // Menu first, then back / forward / up
+  if (theme.radius) fill_box(x() + 3, y() + 2, menu_w() - 6, h() - 5, theme.button);
+  draw_str(cap("MENU"), x(), y(), menu_w(), h(), theme.button_fg, Al::Center);
+  draw_str("<", nx, y(), 3 * c, h(), v.can_back() ? theme.heading : theme.faint, Al::Center);
+  draw_str(">", nx + 3 * c, y(), 3 * c, h(), v.can_forward() ? theme.heading : theme.faint, Al::Center);
+  draw_str("^", nx + 6 * c, y(), 3 * c, h(), path_ != "/" ? theme.heading : theme.faint, Al::Center);
   if (ctl_w()) draw_controls();
-  int mx = x() + w() - ctl_w() - menu_w();
-  if (theme.radius) fill_box(mx, y() + 2, menu_w() - 3, h() - 5, theme.button);
-  draw_str(cap("MENU"), mx, y(), menu_w() - (theme.radius ? 3 : 0), h(), theme.button_fg, Al::Center);
+  const int mx = x() + w() - ctl_w();            // where the path must end
   segs_.clear();
   if (editing_) {
-    int lx = x() + nav_w();
+    int lx = nx + nav_w();
     fill_box(lx, y() + 2, label_w() - c, h() - 4, theme.accent_bg);
     draw_str(cap(mode_name(mode_, content_)), lx, y(), label_w() - c, h(), theme.accent_fg, Al::Center);
     draw_child(*in_);
   } else {
-    int px = x() + nav_w() + c, avail = mx - px - c;
+    int px = nx + nav_w() + c, avail = mx - px - c;
     if (src_ != FileView::Source::Folder || path_.empty() || path_[0] != '/') {
       std::string pre = src_ == FileView::Source::Search ? cap("FIND  ") : "";
       draw_str(pre + title_, px, y(), avail, h(), theme.heading);
@@ -153,10 +154,10 @@ int CommandBar::handle(int e) {
   if (e == FL_PUSH) {
     int mx = Fl::event_x(), c = cw(); fl_font(theme.font, theme.size);
     if (int b = ctl_at(mx); b >= 0) { if (Fl::event_button() == FL_LEFT_MOUSE) { down_ = hot_ = b; redraw(); } return 1; }
-    const int menu_x = x() + w() - ctl_w() - menu_w();
-    if (mx >= menu_x) { popup_main_menu(win_, menu_x, y() + h()); return 1; }
-    if (mx < x() + nav_w()) {
-      int b = (mx - x()) / (3 * c);
+    const int nx = x() + menu_w();
+    if (mx < nx) { popup_main_menu(win_, x(), y() + h()); return 1; }
+    if (mx < nx + nav_w()) {
+      int b = std::min(2, (mx - nx) / (3 * c));
       run_action(win_, b == 0 ? "back" : b == 1 ? "forward" : "up"); return 1;
     }
     if (editing_) {

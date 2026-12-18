@@ -11,10 +11,10 @@ public:
   static void start();                    // begins monitoring places; call once
   static void refresh_space();
 private:
-  struct Row { bool header = false, hint = false; std::string label; Place place; int y = 0, h = 0; };
+  struct Row { bool header = false, hint = false; std::string label, div; Place place; int y = 0, h = 0; };   // div: the divider's id
   void draw() override; int handle(int) override;
   void rebuild(); void place_rows(); int row_at(int y) const; void clamp(); int content_h() const; void reveal(int i);
-  void toggle(int i); void header_menu(int i);
+  void toggle(int i); void header_menu(int i); void blank_menu();
   void open(int i, bool new_tab); void menu(int i); void drop(int i, const std::string& text); void eject(int i);
   bool on_eject(int i) const;
   static void tick(void*);

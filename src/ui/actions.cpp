@@ -33,9 +33,31 @@ bool repo_sel(W w) {                         // not for a repository that is its
 bool clonable(W w) { return real_dir(w) && git_installed(); }
 
 // ---------- helpers ----------
-void bookmark(W w, const std::string& path) {
-  for (auto& p : places()) if (p.kind == PlaceKind::Bookmark && p.path == path) { w.flash(basename_of(path) + " is already in Bookmarks"); return; }
-  add_bookmark(path); w.flash("Added " + basename_of(path) + " to Bookmarks");
+std::string bookmarks_id() {               // Ctrl+D's divider; made again if it was deleted
+  auto v = dividers();
+  for (auto& d : v) if (d.id == "bookmarks") return d.id;
+  for (auto& d : v) if (d.holds() && !strcasecmp(d.name.c_str(), "Bookmarks")) return d.id;
+  return divider_new("Bookmarks");
+}
+// What Add to adds: the selected folders, or the folder on show when nothing is selected.
+std::vector<std::string> add_targets(W w) {
+  if (sel(w)) {
+    if (in_trash(w) || nsel(w) > 200) return {};
+    auto e = w.view().selected_entries(); auto p = w.view().selected_paths();
+    for (auto& x : e) if (!x.is_dir()) return {};
+    return p;
+  }
+  if (folder(w) && !w.view().path().empty()) return {w.view().path()};
+  return {};
+}
+bool can_add(W w) { return !add_targets(w).empty(); }
+void add_to(W w, S id) {
+  auto t = add_targets(w);
+  if (t.empty()) { w.flash("Select folders to add", true); return; }
+  if (id.empty()) { popup_add_to(w, 8, theme.row_h * 2); return; }
+  std::string last, name; for (auto& d : dividers()) if (d.id == id) name = d.name;
+  for (auto& p : t) last = divider_add(id, p);
+  w.flash(t.size() == 1 ? last : "Added " + count_of(t.size(), "folder") + " to " + name);
 }
 std::string home_of(W w) { return real_dir(w) ? w.view().path() : home_dir(); }
 Done fail(W w, std::string what) {
@@ -206,8 +228,9 @@ std::vector<Action> build() {
   add("search", "Search by name", "Ctrl+F, ?", G, any, [](W w, S s) { w.focus_command("?" + s); });
   add("search_content", "Search file contents", "Ctrl+Shift+F", G, any, [](W w, S s) { w.focus_command("??" + s); });
   add("filter", "Filter this list", "/", G, any, [](W w, S) { w.focus_command("/"); });
-  add("bookmark", "Bookmark this folder", "Ctrl+D", G, real_dir, [](W w, S) { bookmark(w, w.view().path()); });
-  add("bookmark_selected", "Add to bookmarks", "", G, one_dir, [](W w, S) { bookmark(w, w.view().selected_paths()[0]); });
+  add("bookmark", "Add this folder to Bookmarks", "Ctrl+D", G, [](W w) { return folder(w) && !w.view().path().empty(); }, [](W w, S) { w.flash(divider_add(bookmarks_id(), w.view().path())); });
+  add("add_to", "Add to divider...", "", G, can_add, add_to);
+  add("edit_dividers", "Edit dividers...", "", V, any, [](W, S) { dlg_dividers(); });
   add("connect", "Connect to server...", "", G, any, [](W w, S) { dlg_connect(w); });
 
   const char* N = "Window";
@@ -358,6 +381,10 @@ void add_run(Menu& m, W w) {                 // Execute only for what can run; E
   for (size_t k = 0; k < i.commands.size() && k < 6; ++k) m.add(w, "execute_with", shorten(i.commands[k]).c_str(), i.commands[k]);
   m.line(); m.add(w, "execute_with", "Other..."); m.add(w, "run_commands"); m.end_sub();
 }
+void add_divs(Menu& m, W w) {             // every divider that takes folders
+  for (auto& d : dividers()) if (d.holds()) m.add(w, "add_to", d.name.c_str(), d.id);
+}
+void add_to_sub(Menu& m, W w, const char* title = "Add to") { m.sub(title); add_divs(m, w); m.end_sub(); }
 void add_git(Menu& m, W w, bool on_item) {
   GitHead g = git_here(w);
   if (!g) { m.add_all(w, {"git_clone", "git_init"}); return; }
@@ -399,7 +426,8 @@ void popup_context_menu(MainWindow& w, bool on_item) {
     m.add_all(w, {"open", "open_with"});
     add_run(m, w);
     bool dir = one_dir(w);
-    if (dir) m.add_all(w, {"open_tab", "open_window", "bookmark_selected"});
+    if (dir) m.add_all(w, {"open_tab", "open_window"});
+    if (can_add(w)) add_to_sub(m, w);
     if (src != Src::Folder) m.add(w, "show_in_folder");
     m.line();
     m.add_all(w, {"cut", "copy"});
@@ -420,10 +448,12 @@ void popup_context_menu(MainWindow& w, bool on_item) {
     m.sub("View as"); m.add_all(w, {"view_list", "view_compact", "view_thumbs"}); m.end_sub();
     m.line();
     if (src == Src::Folder && git_installed()) { m.sub("Git"); add_git(m, w, false); m.end_sub(); }
-    if (src == Src::Folder) m.add_all(w, {"terminal", "bookmark", nullptr, "properties"});
+    if (src == Src::Folder) { m.add(w, "terminal"); if (can_add(w)) add_to_sub(m, w, "Add this folder to"); m.line(); m.add(w, "properties"); }
   }
   m.run(w, Fl::event_x(), Fl::event_y());
 }
+
+void popup_add_to(MainWindow& w, int x, int y) { Menu m; m.title("Add to"); add_divs(m, w); m.run(w, x, y); }
 
 void popup_main_menu(MainWindow& w, int x, int y) {
   Menu m; const char* cat = nullptr;

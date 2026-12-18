@@ -116,6 +116,22 @@ void mw_ops_changed(const OpStatus*);     // status lines; a finished op also re
 // Our own title bar instead of the desktop's: Wayland only, off unless chosen.
 bool titlebar_possible(); bool titlebar_on(); void titlebar_set(bool on);
 void window_move(MainWindow&); void window_menu(MainWindow&); void window_resize(MainWindow&, int edge);   // with the button held
+// ---------- dividers: the sidebar's groups (dividers.cpp) ----------
+enum class DivKind : uint8_t { Places, Devices, Network, Folders };   // Folders: Bookmarks and the user's own
+struct Divider {
+  std::string id, name; DivKind kind = DivKind::Folders;
+  std::vector<std::string> items;           // Places and Folders: paths, server URIs, "recent:" or "trash:"
+  bool fixed() const;                       // always there: Places, Devices, Network
+  bool holds() const;                       // takes folders: Places and Folders
+};
+std::vector<Divider> dividers();            // in sidebar order
+void dividers_store(const std::vector<Divider>&);    // saves and tells the sidebars
+void dividers_on_change(std::function<void()>);
+std::string divider_new(const std::string& name);    // returns its id; goes before Devices
+std::string divider_add(const std::string& id, const std::string& path);   // message for the status line
+void divider_remove(const std::string& id, const std::string& path);
+void dlg_dividers();
 MainWindow* mw_active();                  // most recently focused window, or nullptr
 void popup_main_menu(MainWindow&, int x, int y);
+void popup_add_to(MainWindow&, int x, int y);   // the dividers that take the selected folders
 }

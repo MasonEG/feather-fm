@@ -209,6 +209,29 @@ static void run_tests() {
   put(inputs(d)[1], ""); d->def->do_callback(); pump(50); CHECK(cfg("run_commands", "").find("py foo=uv") != std::string::npos);
   button(d, "Remove")->do_callback(); pump(50); CHECK(l->count() == had); done(d); cfg_set("run_commands", ""); run_load(); mw_request_close(*m); pump(50);
 }
+static void divider_tests() {
+  const std::string keep = cfg("divider.bookmarks.items", ""); MainWindow* m = window(D("orbit-sim"));
+  auto ids = [] { std::string s; for (auto& d : dividers()) s += d.id + " "; return s; };
+  CHECK(ids() == "places bookmarks devices network ");
+  CHECK(dividers()[0].items.front() == home_dir() && dividers()[0].items.back() == "trash:");   // Places starts with the usual folders
+  // Add to: a folder with a space and a percent sign survives the settings file
+  text("odd name 100%/x", "x", 0); const std::string odd = D("odd name 100%");
+  m->view().go(demo); pump(300); m->view().select_paths({odd}); pump(50);
+  CHECK(run_action(*m, "add_to", "places")); CHECK(dividers()[0].items.back() == odd);
+  run_action(*m, "add_to", "places"); auto all = dividers(); CHECK(std::count(all[0].items.begin(), all[0].items.end(), odd) == 1);   // never twice
+  // a divider of one's own goes before Devices, can be renamed, and deleted; the fixed three stay
+  const std::string id = divider_new("Projects"); CHECK(ids() == "places bookmarks " + id + " devices network ");
+  divider_add(id, odd); auto v = dividers(); CHECK(v[2].name == "Projects" && v[2].items.size() == 1);
+  std::swap(v[0], v[3]); v[3].name = "Spots"; dividers_store(v); v = dividers(); CHECK(v[0].id == "devices" && v[3].id == "places" && v[3].name == "Spots");
+  v.erase(v.begin() + 2); v.erase(v.begin() + 0); dividers_store(v); CHECK(ids() == "bookmarks places network devices ");   // the fixed ones come back
+  divider_remove("places", odd); all = dividers(); CHECK(std::count(all[1].items.begin(), all[1].items.end(), odd) == 0);
+  v = dividers(); v.erase(v.begin()); dividers_store(v); m->view().select_none(); CHECK(run_action(*m, "bookmark"));
+  bool again = false; for (auto& x : dividers()) again |= x.name == "Bookmarks" && x.items.size() == 1 && x.items[0] == demo; CHECK(again);   // Ctrl+D makes it again
+  dlg_dividers(); pump(100); auto* d = static_cast<Dialog*>(last_dialog()); CHECK(lists(d)[0]->count() == (int)dividers().size()); done(d);
+  for (const std::string& k : std::vector<std::string>{"dividers", "divider.places.items", "divider.places.name", "divider." + id + ".items", "divider." + id + ".name"}) cfg_set(k, "");
+  cfg_set("dividers", "places bookmarks devices network"); cfg_set("divider.bookmarks.items", keep);
+  mw_request_close(*m); pump(50);
+}
 static void git_tests() {
   if (!git_installed()) { puts("git is not installed, skipped"); return; }
   CHECK(make_repo()); const std::string repo = D("orbit-sim"); MainWindow* m = window(repo); m->view().select_none(); pump(50);
@@ -334,6 +357,7 @@ static void shots() {
   dlg_properties({D("orbit-sim/run.sh")}); pump(300); key(last_dialog(), FL_Right); shot("permissions", last_dialog()); done(last_dialog());
   ask_credentials("The authenticity of host 'nas.example' can't be established.\nED25519 key fingerprint is SHA256:3vXo9n0wqk7Yc2Jt5LrFhZ8mQe1aUdPbGsKiTx4R6yM.\nIf this is not the key you expect, someone may be intercepting the connection.\nOK means: Log In Anyway", "", [](Credentials) {}); shot("host-key", last_dialog()); done(last_dialog());
   cfg_set("terminal", ""); run_load(); dlg_run_commands(); pump(200); shot("run-commands", last_dialog()); done(last_dialog());
+  dlg_dividers(); pump(100); shot("dividers", last_dialog()); done(last_dialog());
   text("run/main.py", "print(1)\n", 0); execute_with(*m, D("run/main.py"), ""); pump(300); shot("execute-with", last_dialog()); done(last_dialog());
   if (make_repo()) {
     sh("cd orbit-sim && echo 'New: --days accepts fractions.' >> README.md && sed -i 's/dt \\* dt/h2/' src/integrator.cpp && git add src && echo x > src/kepler.cpp && rm LICENSE && echo a >> docs/notes.pdf && git add docs");
@@ -359,7 +383,8 @@ int main(int argc, char** argv) {
   mkdir((root + "/config").c_str(), 0700); mkdir((root + "/data").c_str(), 0700); make_files();
   Fl::lock(); set_poster([](Fn f) { { std::lock_guard l(qm); q.push_back(std::move(f)); } Fl::awake(); });
   cfg_set("font_size", size); theme_init(); dialogs_install_op_hooks();
-  if (test) { theme_tests(); run_tests(); git_tests(); tests(); } else { if (!pick.empty() && !theme_set(pick)) { puts("no such theme"); return 2; } live ? menu_shot() : shots(); }
+  cfg_set("divider.bookmarks.items", demo + "/orbit-sim " + demo + "/ledger");
+  if (test) { theme_tests(); run_tests(); divider_tests(); git_tests(); tests(); } else { if (!pick.empty() && !theme_set(pick)) { puts("no such theme"); return 2; } live ? menu_shot() : shots(); }
   auto all = MainWindow::all(); for (auto* w : all) mw_request_close(*w);
   close_all_dialogs(); pump(50); core_shutdown(); set_poster({});
   nftw(root.c_str(), [](const char* p, const struct stat*, int, FTW*) { return remove(p); }, 32, FTW_DEPTH | FTW_PHYS);

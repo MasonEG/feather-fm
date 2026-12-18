@@ -3,6 +3,14 @@
 A dense, low-memory file manager for Linux. I made this because I was tired of memory consumption from Cosmic Files and Nautilus, and didn't find a low memory alternative that met my aesthetic opinions. Meant to be highly customizable and has more features than most stock file managers. I made this entirely with Claude code. For theming see docs/theming.md.
 All windows share one process, so another window costs little. C++20, FLTK 1.4, GIO.
 
+| Blender Dark | Blender Light |
+| --- | --- |
+| ![feather-fm in the Blender Dark theme](docs/images/theme-blender-dark.png) | ![feather-fm in the Blender Light theme](docs/images/theme-blender-light.png) |
+| **Bloomberg** | **Phosphor** |
+| ![feather-fm in the Bloomberg theme](docs/images/theme-bloomberg.png) | ![feather-fm in the Phosphor theme](docs/images/theme-phosphor.png) |
+
+These show test files in split view; Menu > View > Theme (Ctrl+Shift+Y) has the other themes.
+
 ## Build
 
 Needs CMake, Ninja, git, a C++20 compiler, and these packages (Debian, Ubuntu and Pop!_OS names):
@@ -41,6 +49,14 @@ Pushing a tag such as `v0.1.0` makes a GitHub release with them.
 
 Nothing here changes your default file manager. To do that: `xdg-mime default feather-fm.desktop inode/directory`
 
+## Sidebar
+
+The sidebar is split into dividers. Places, Devices and Network are always there. Bookmarks starts empty, and you can make
+more dividers of your own. Right-click a folder and pick Add to to put it in Places, Bookmarks or one of yours. Ctrl+D adds
+the folder you are in to Bookmarks. Right-click the sidebar, or use Menu > View > Edit dividers, to rename, reorder or delete
+dividers and the folders in them. Devices and Network fill themselves in, but you can move them. Your desktop's GTK bookmarks,
+which other file managers share, are no longer shown.
+
 ## Command bar
 
 | Type | To |
@@ -68,7 +84,7 @@ F1 lists every shortcut. The main ones:
 | F4, Ctrl+Shift+O | terminal here, file operations |
 | Ctrl+G, Ctrl+B | Git status and commit, Git checkout |
 | Ctrl+Shift+E, Ctrl+Shift+R | execute, execute with |
-| Ctrl+D | bookmark this folder; right-click a folder for Add to bookmarks |
+| Ctrl+D | add this folder to Bookmarks; right-click a folder for Add to > any divider |
 
 Drag a tab well away from the tab row to open it in a window of its own.
 
@@ -113,8 +129,10 @@ Fonts and their size are easiest to choose in Menu > View > Font... (Ctrl+Shift+
 | `run_commands` | set by Run commands... |
 | `font` | monospace font, for file previews and all text in monospace themes such as Bloomberg |
 | `scrollbars` | `thin`, `normal` or `wide`; they follow the font size. Also Menu > View |
-| `own_titlebar` | `1` hides the desktop's title bar and puts minimize, maximize and close beside Menu (Wayland only). Also Menu > Window |
-| `sidebar.collapsed` | sidebar sections folded away; click a section's heading to fold it |
+| `own_titlebar` | `1` hides the desktop's title bar and puts minimize, maximize and close at the right end of the top bar (Wayland only). Also Menu > Window |
+| `sidebar.collapsed` | dividers folded away; click a divider's heading to fold it |
+| `dividers` | the sidebar's dividers in order: `places`, `bookmarks`, `devices`, `network` and your own (`d1`, `d2`...). Edit them with Menu > View > Edit dividers, or right-click the sidebar |
+| `divider.ID.name`, `divider.ID.items` | a divider's name and its folders, separated by spaces with `%20` inside names |
 
 With feather-fm's own title bar, drag the empty part of the top bar to move the window, double-click it to maximize, and
 right-click it for the desktop's window menu. The window's edges resize it.

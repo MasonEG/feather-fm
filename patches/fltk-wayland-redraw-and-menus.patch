@@ -87,6 +87,19 @@ index 5c9539a..04805a3 100644
      if (!window->buffer->in_use) do_buffer_release(window->buffer);
      window->buffer = NULL;
    }
+diff --git a/src/drivers/Wayland/Fl_Wayland_Screen_Driver.cxx b/src/drivers/Wayland/Fl_Wayland_Screen_Driver.cxx
+index f66200b..b90e5c8 100644
+--- a/src/drivers/Wayland/Fl_Wayland_Screen_Driver.cxx
++++ b/src/drivers/Wayland/Fl_Wayland_Screen_Driver.cxx
+@@ -1111,6 +1111,8 @@ static void output_geometry(void *data,
+ static void output_mode(void *data, struct wl_output *wl_output, uint32_t flags,
+       int32_t width, int32_t height, int32_t refresh)
+ {
++  // Compositors such as COSMIC list every mode the display supports: only the current one is its size.
++  if (!(flags & WL_OUTPUT_MODE_CURRENT)) return;
+   Fl_Wayland_Screen_Driver::output *output = (Fl_Wayland_Screen_Driver::output*)data;
+   output->width = int(width);
+   output->height = int(height);
 diff --git a/src/drivers/Wayland/Fl_Wayland_Window_Driver.cxx b/src/drivers/Wayland/Fl_Wayland_Window_Driver.cxx
 index 81615a9..bb04a70 100644
 --- a/src/drivers/Wayland/Fl_Wayland_Window_Driver.cxx
