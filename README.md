@@ -25,16 +25,13 @@
   <a href="#build"><b>Build</b></a>
 </p>
 
-A dense, low-memory file manager for Linux. I made this because I was tired of memory consumption from Cosmic Files and Nautilus, and didn't find a low memory alternative that met my aesthetic opinions. Meant to be highly customizable and has more features than most stock file managers. I made this entirely with Claude code. For theming see docs/theming.md.
-All windows share one process, so another window costs little. C++20, FLTK 1.4, GIO.
+A dense, low-memory file manager for Linux. I made this because I was tired of memory consumption from Cosmic Files and Nautilus, and didn't find a low memory alternative that met my aesthetic opinions. Meant to be highly customizable and has more features than most stock file managers. All windows share one process, so multiple windows are cheap. C++20, FLTK 1.4, GIO.
 
 | Blender Dark | Blender Light |
 | --- | --- |
 | ![feather-fm in the Blender Dark theme](docs/images/theme-blender-dark.png) | ![feather-fm in the Blender Light theme](docs/images/theme-blender-light.png) |
 | **Bloomberg** | **Phosphor** |
 | ![feather-fm in the Bloomberg theme](docs/images/theme-bloomberg.png) | ![feather-fm in the Phosphor theme](docs/images/theme-phosphor.png) |
-
-These show test files in split view; Menu > View > Theme (Ctrl+Shift+Y) has the other themes.
 
 ## Highlights
 
