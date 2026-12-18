@@ -2,6 +2,7 @@ name: build
 on:
   push: { branches: [main], tags: ['v*'] }
   pull_request:
+  workflow_dispatch:
 permissions: { contents: read }
 jobs:
   build:
@@ -11,11 +12,12 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build rpm xvfb xauth fonts-dejavu-core desktop-file-utils \
+          sudo apt-get install -y --no-install-recommends ninja-build rpm curl file xvfb xauth fonts-dejavu-core desktop-file-utils \
             libglib2.0-dev libarchive-dev libwayland-dev wayland-protocols libxkbcommon-dev libdbus-1-dev libcairo2-dev \
             libpango1.0-dev libfontconfig-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev
       - run: tools/setup.sh
       - run: tools/package.sh
+      - run: tools/appimage.sh
       - run: desktop-file-validate data/feather-fm.desktop
       - name: Core tests
         run: ctest --test-dir build-package --output-on-failure
@@ -23,8 +25,27 @@ jobs:
         run: sh tests/ui/build.sh build-package && xvfb-run -a build-package/shots/shots --test
       - uses: actions/upload-artifact@v4
         with: { name: packages, path: dist/, if-no-files-found: error }
-  install:
+  arch:
     needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm base-devel
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: dist }
+      - name: Build the package from the tarball
+        run: |
+          t=$(ls dist/*-linux-x86_64.tar.gz); v=${t##*/feather-fm-}; v=${v%-linux-x86_64.tar.gz}
+          mkdir /tmp/pkg && cp packaging/arch/PKGBUILD "$t" /tmp/pkg/
+          sed -i "s/^pkgver=.*/pkgver=$v/" /tmp/pkg/PKGBUILD
+          useradd -m builder && chown -R builder /tmp/pkg
+          su builder -c 'cd /tmp/pkg && makepkg --nodeps --noconfirm'
+          mkdir out && cp /tmp/pkg/*.pkg.tar.zst out/
+      - uses: actions/upload-artifact@v4
+        with: { name: packages-arch, path: out/, if-no-files-found: error }
+  install:
+    needs: [build, arch]
     strategy:
       fail-fast: false
       matrix:
@@ -33,15 +54,17 @@ jobs:
           - { image: 'ubuntu:24.04', setup: 'apt-get update && apt-get install -y xvfb xauth ./dist/*.deb' }
           - { image: 'fedora:latest', setup: 'dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth which dejavu-sans-fonts ./dist/*.rpm' }
           - { image: 'opensuse/tumbleweed', setup: 'zypper -n install xorg-x11-server-Xvfb xauth which dejavu-fonts && zypper -n --no-gpg-checks install ./dist/*.rpm' }
-          - { image: 'archlinux:latest', setup: 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth which ttf-dejavu glib2 libarchive pango cairo libxinerama libxcursor libxfixes wayland libxkbcommon dbus && mkdir /t && tar -C /t --strip-components=1 -xzf dist/*.tar.gz && /t/install.sh /usr' }
-    name: install on ${{ matrix.image }}
+          - { image: 'archlinux:latest', setup: 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth which ttf-dejavu && pacman -U --noconfirm dist/*.pkg.tar.zst' }
+          - { image: 'archlinux:latest', setup: 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth which ttf-dejavu glib2 libarchive pango cairo libxinerama libxcursor libxfixes wayland libxkbcommon dbus && mkdir /t && tar -C /t --strip-components=1 -xzf dist/*.tar.gz && /t/install.sh /usr', what: tarball }
+          - { image: 'fedora:latest', setup: 'dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth which dejavu-sans-fonts glib2 && f=$(ls $PWD/dist/*.AppImage) && chmod +x $f && printf "#!/bin/sh\nexec %s --appimage-extract-and-run \"\$@\"\n" $f > /usr/local/bin/feather-fm && chmod +x /usr/local/bin/feather-fm', what: AppImage }
+    name: install ${{ matrix.what || 'package' }} on ${{ matrix.image }}
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     steps:
       - name: Tools needed to unpack artifacts
         run: if command -v zypper; then zypper -n install tar gzip; fi
       - uses: actions/download-artifact@v4
-        with: { name: packages, path: dist }
+        with: { pattern: 'packages*', merge-multiple: true, path: dist }
       - run: ${{ matrix.setup }}
       - name: Start it and check it keeps running
         run: |
@@ -56,7 +79,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: packages, path: dist }
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Feather FM $GITHUB_REF_NAME" --generate-notes
+        with: { pattern: 'packages*', merge-multiple: true, path: dist }
+      - name: Publish the release
+        run: |
+          sed "s/@VERSION@/${GITHUB_REF_NAME#v}/g" packaging/release-notes.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Feather FM $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }

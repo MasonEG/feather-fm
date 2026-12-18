@@ -1,0 +1,20 @@
+# Repackages the release tarball (built on Ubuntu 22.04) for Arch. CI sets pkgver and copies the tarball here.
+pkgname=feather-fm
+pkgver=0.0.0
+pkgrel=1
+pkgdesc='Dense, low-memory file manager'
+arch=('x86_64')
+url='https://github.com/MasonEG/feather-fm'
+license=('GPL-3.0-only')
+depends=('glib2' 'libarchive' 'pango' 'cairo' 'fontconfig' 'libxft' 'libxrender' 'libxinerama' 'libxcursor'
+         'libxfixes' 'wayland' 'libxkbcommon' 'dbus')
+optdepends=('gvfs: network places, trash and mounts' 'git: Git menu' 'ttf-dejavu: the default font')
+options=('!strip' '!debug')
+source=("feather-fm-$pkgver-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "feather-fm-$pkgver-linux-x86_64"
+  install -d "$pkgdir/usr"
+  cp -a bin share "$pkgdir/usr/"
+}

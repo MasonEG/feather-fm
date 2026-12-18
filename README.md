@@ -11,6 +11,20 @@ All windows share one process, so another window costs little. C++20, FLTK 1.4, 
 
 These show test files in split view; Menu > View > Theme (Ctrl+Shift+Y) has the other themes.
 
+## Download
+
+Get the [latest release](https://github.com/MasonEG/feather-fm/releases/latest) in the format your system uses:
+
+| You use | Download | Install |
+| --- | --- | --- |
+| Debian, Ubuntu, Pop!_OS, Mint | `.deb` | `sudo apt install ./feather-fm_*.deb` |
+| Fedora, openSUSE, RHEL | `.rpm` | `sudo dnf install ./feather-fm-*.rpm` |
+| Arch, Manjaro, EndeavourOS | `.pkg.tar.zst` | `sudo pacman -U feather-fm-*.pkg.tar.zst` |
+| Any distribution, nothing to install | `.AppImage` | `chmod +x feather-fm-*.AppImage`, then run it |
+| Any distribution, without root | `.tar.gz` | unpack, then `./install.sh` (`--uninstall` removes it) |
+
+All of them are for 64-bit x86 and need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later).
+
 ## Build
 
 Needs CMake, Ninja, git, a C++20 compiler, and these packages (Debian, Ubuntu and Pop!_OS names):
@@ -34,7 +48,7 @@ Five open windows use about 37 MB on Wayland. Much of that is the window pixels 
 
 ## Install and package
 
-`tools/package.sh` writes packages to `dist/`:
+`tools/package.sh` writes packages to `dist/`, and `tools/appimage.sh` then adds an AppImage (it downloads linuxdeploy):
 
 | File | For | Install |
 | --- | --- | --- |
@@ -45,7 +59,10 @@ Five open windows use about 37 MB on Wayland. Much of that is the window pixels 
 The program in the tarball also runs in place from `bin/`. It uses the system's GLib, cairo, Pango, libarchive,
 Wayland and X11 libraries, which desktop systems normally have. Packages need the glibc of the machine that built them or newer,
 so GitHub Actions builds them on Ubuntu 22.04 and tries them on Debian 12, Ubuntu 24.04, Fedora, openSUSE and Arch.
-Pushing a tag such as `v0.1.0` makes a GitHub release with them.
+It also builds the Arch package from the tarball with `packaging/arch/PKGBUILD`.
+
+To release: set the version in `CMakeLists.txt`, then push a tag such as `v0.2.0`. GitHub Actions builds and tests every
+package and publishes them as a release, with download notes from `packaging/release-notes.md`.
 
 Nothing here changes your default file manager. To do that: `xdg-mime default feather-fm.desktop inode/directory`
 
